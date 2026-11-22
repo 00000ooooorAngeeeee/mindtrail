@@ -1,10 +1,18 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <title>思迹 TrailMind</title>
-</head>
-<body>
-  <script>window.location.replace('http://127.0.0.1:17860');</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>思迹 TrailMind</title>
+  </head>
+  <body>
+    <!--
+      占位文件，不参与运行：
+      - 壳已删除 //go:embed，实际界面由后端同源服务（127.0.0.1:17860 的 SPA）；
+      - 窗口加载 http://wails.localhost/，AssetServer.Handler 是 desktop/wails/proxy.go 的同源反代，
+        后端 HTML 返回时 Wails 自动注入 /wails/runtime.js；
+      - 保留本目录与最小 index.html 仅因 wails build 要求 wails.json 的 frontend 目录必须存在
+        （BuildFrontend 会校验目录；frontend:install / frontend:build 为空即跳过构建）。
+    -->
+    <p>TrailMind 壳前端占位页（不参与运行）。</p>
+  </body>
 </html>

@@ -1,176 +1,218 @@
-/* 设置页样式（M4 任务四，03 §2「全局：设置（数据库/主题）」） */
+/* 设置页样式（M4 任务四 + 界面原型 02 工作台语言，03 §2「全局：设置（数据库/主题）」）。
+   视觉：白卡片 + 1px 细线 + 11px 分组标题 + 12.5px 行文 + 6px 控件圆角 + .seg 风格主题选择 + accent 主按钮。
+   注意：全站无 animation / transition（原型验收会 grep）。 */
 
 .settings-panel {
-  background: var(--card);
-  border-radius: 12px;
-  padding: 20px;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 0 0 24px;
 }
 
-.settings-panel h2 {
-  margin: 12px 0;
-  font-size: 16px;
+.settings-panel .error {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  font-size: 12px;
 }
 
-.settings-panel h3 {
-  margin: 18px 0 8px;
-  font-size: 14px;
+.settings-panel .ok {
+  font-size: 12px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.settings-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  padding: 14px 18px 16px;
+}
+
+.settings-card h3 {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink-2);
+}
+
+.settings-card .muted {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  margin: 0 0 10px;
 }
 
 .settings-panel .muted {
   font-size: 12px;
-  margin: 0 0 8px;
 }
 
 /* 数据库连接信息（只读键值行） */
 .settings-db {
   margin: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
+  padding: 2px 0;
 }
 
 .settings-db-row {
   display: flex;
   gap: 12px;
   padding: 5px 0;
-  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.settings-db-row:last-child {
+  border-bottom: none;
 }
 
 .settings-db-row dt {
-  width: 64px;
+  width: 72px;
   flex: none;
-  color: var(--muted);
+  color: var(--ink-3);
 }
 
 .settings-db-row dd {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
   word-break: break-all;
 }
 
-/* 主题三选一 */
+/* 主题三选一：.seg 风格（外框 + 内部分段，选中白底 accent-text） */
 .settings-theme {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--surface-2);
 }
 
 .settings-theme-option {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
-  font-size: 13px;
+  justify-content: center;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  font-size: 11px;
+  color: var(--ink-2);
   cursor: pointer;
 }
 
+.settings-theme-option:hover {
+  color: var(--ink);
+}
+
+/* 隐藏原生 radio 但保留可访问名与键盘可达性（label 包裹） */
 .settings-theme-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   margin: 0;
-  accent-color: var(--brand);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .settings-theme-option.active {
-  border-color: var(--brand);
-  background: var(--brand-bg);
-  color: var(--brand);
+  background: var(--surface);
+  color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: var(--shadow);
 }
 
 /* 默认仓库路径 */
 .settings-repo {
   display: flex;
   gap: 8px;
+  align-items: center;
 }
 
 .settings-repo input {
   flex: 1;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 14px;
-  background: var(--card);
-  color: var(--text);
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  font-family: inherit;
+  font-size: 12.5px;
+  background: var(--surface);
+  color: var(--ink);
 }
 
-.settings-repo button {
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 13px;
+.settings-repo input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* 通用按钮：白底细线；.primary = accent 实底 */
+.settings-repo button,
+.settings-backup button,
+.settings-restore button,
+.keymap-row button,
+.settings-keymap-actions button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 11px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
-.settings-repo button:first-of-type {
-  border: none;
-  background: var(--brand);
-  color: #fff;
+.settings-repo button:hover,
+.settings-backup button:hover,
+.settings-restore button:hover,
+.keymap-row button:hover,
+.settings-keymap-actions button:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
-.settings-repo button:disabled {
+.settings-repo button.primary,
+.settings-backup button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.settings-repo button.primary:hover,
+.settings-backup button.primary:hover {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+
+.settings-repo button:disabled,
+.settings-backup button:disabled,
+.settings-restore button:disabled,
+.keymap-row button:disabled,
+.settings-keymap-actions button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-/* 数据备份（M4 任务六，PRD E5） */
-.settings-backup button {
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.settings-backup button:hover {
-  border-color: var(--brand);
-  background: var(--brand-bg);
-}
-
-.settings-backup button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* 数据恢复（v1.2 P2，PRD E5「导入恢复」） */
+/* 数据备份（M4 任务六，PRD E5）与数据恢复（v1.2 P2） */
+.settings-backup,
 .settings-restore {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-
-.settings-restore button {
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.settings-restore button:hover {
-  border-color: var(--brand);
-  background: var(--brand-bg);
-}
-
-.settings-restore button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.settings-panel .ok {
-  font-size: 12px;
-  margin: 8px 0 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--brand-bg);
-  color: var(--brand);
 }
 
 /* 快捷键（v1.2 P2，03 §5 自定义） */
@@ -180,78 +222,47 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
 
 .keymap-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  font-size: 13px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.keymap-row:last-child {
+  border-bottom: none;
 }
 
 .keymap-label {
   flex: 1;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
 }
 
+.keymap-label .muted {
+  font-size: 10px;
+  color: var(--ink-3);
+}
+
 .keymap-combo {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: 10.5px;
   padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink-2);
   min-width: 96px;
   text-align: center;
 }
 
-.keymap-row button {
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.keymap-row button:hover {
-  border-color: var(--brand);
-  background: var(--brand-bg);
-}
-
-.keymap-row button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .settings-keymap-actions {
-  margin-top: 8px;
-}
-
-.settings-keymap-actions button {
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.settings-keymap-actions button:hover {
-  border-color: var(--brand);
-  background: var(--brand-bg);
-}
-
-.settings-keymap-actions button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+  margin-top: 10px;
 }

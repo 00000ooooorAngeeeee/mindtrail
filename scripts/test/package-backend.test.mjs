@@ -10,6 +10,7 @@ import {
   buildJpackageArgs,
   buildPlaceholderIco,
   preferJdkDir,
+  parseJdkMajor,
   EXTRA_MODULES,
 } from '../package-backend.mjs'
 
@@ -87,11 +88,20 @@ test('preferJdkDir：候选含 21 时优先 21', () => {
   assert.match(pick, /21/)
 })
 
-test('preferJdkDir：无 21 回退 17', () => {
-  assert.strictEqual(preferJdkDir(['jdk-25', 'jdk-17.0.9']), 'jdk-17.0.9')
+test('preferJdkDir：无 21 时选「比 21 新的最小版本」，绝不回退更旧 JDK', () => {
+  // 后端 class 文件版本 65（Java 21）：JDK 17 的 jlink/jpackage 打不出能运行它的 runtime。
+  assert.strictEqual(preferJdkDir(['jdk-25', 'jdk-17.0.9']), 'jdk-25')
+  assert.strictEqual(preferJdkDir(['jdk-25', 'jdk-24', 'jdk-17.0.9']), 'jdk-24')
 })
 
-test('preferJdkDir：低于 17 或无候选返回 null', () => {
-  assert.strictEqual(preferJdkDir(['jdk-25']), null)
+test('preferJdkDir：只有更旧 JDK 或无候选返回 null', () => {
+  assert.strictEqual(preferJdkDir(['jdk-17.0.9']), null)
   assert.strictEqual(preferJdkDir(['jdk-11.0.1']), null)
+  assert.strictEqual(preferJdkDir([]), null)
+})
+
+test('parseJdkMajor：解析 release 文件的 JAVA_VERSION', () => {
+  assert.strictEqual(parseJdkMajor('JAVA_VERSION="25"\n'), 25)
+  assert.strictEqual(parseJdkMajor('JAVA_VERSION="21.0.10"'), 21)
+  assert.strictEqual(parseJdkMajor(''), 0)
 })

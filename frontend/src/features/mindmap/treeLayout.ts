@@ -9,10 +9,10 @@ export interface LayoutPoint {
   y: number
 }
 
-/** 层间距（每层向右的水平增量）。 */
-export const LEVEL_GAP = 200
-/** 行间距（同级叶子之间的垂直增量）。 */
-export const ROW_GAP = 64
+/** 层间距（每层向右的水平增量）。节点宽度约 200px，原型两列视觉间距约 58px（界面原型 02）。 */
+export const LEVEL_GAP = 260
+/** 行间距（同级节点之间的垂直增量）。原型节点卡片高 88–96px、行间约 16px（界面原型 02 §6）。 */
+export const ROW_GAP = 112
 
 /**
  * 计算每个可见节点的坐标。折叠节点的子树不占位（07 §4「折叠后布局正确收缩」）。

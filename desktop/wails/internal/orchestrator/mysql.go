@@ -118,6 +118,10 @@ func MarshalRunState(st RunState) string {
 
 // CleanupStale 清理上次运行遗留的子进程（壳被强杀/崩溃时 Run() 的正常清理路径不会执行）。
 // 顺序与 Run 的收尾一致：先停后端（优雅 shutdown + kill 兜底），再停数据库。
+//
+// 安全要点（2026-11 修复）：run.json 里的 pid 可能因进程退出后被系统复用，
+// 盲目 taskkill 会误杀无关进程（甚至去 shutdown 别的实例）。清理前先核对进程映像名，
+// 只停「确实是我们的 trailmind-backend.exe / mysqld.exe」的 pid；名字不符只删运行态文件。
 func (s *Shell) CleanupStale(appDataRoot, appDir string) {
 	path := ResolveRunStatePath(appDataRoot)
 	if !s.d.Exists(path) {
@@ -132,13 +136,26 @@ func (s *Shell) CleanupStale(appDataRoot, appDir string) {
 		_ = s.d.RemoveFile(path)
 		return
 	}
-	if st.BackendPid != 0 {
+	if s.processMatches(st.BackendPid, BackendExeName) {
 		s.StopBackend(st.BackendPid)
 	}
-	if st.DbPid != 0 {
+	if s.processMatches(st.DbPid, exeDbServer) {
 		s.StopDatabase(appDir, st.DbPid)
 	}
 	_ = s.d.RemoveFile(path)
+}
+
+// processMatches 判断 pid 是否仍是「期望的进程」。Deps.ProcessName 未注入时保持旧行为（按 pid 清理），
+// 便于既有单测与最小用法；返回空名（进程已退出/查不到）或名字不符均视为不匹配。
+func (s *Shell) processMatches(pid int, want string) bool {
+	if pid == 0 {
+		return false
+	}
+	if s.d.ProcessName == nil {
+		return true
+	}
+	got := strings.TrimSpace(s.d.ProcessName(pid))
+	return got != "" && strings.EqualFold(filepath.Base(got), want)
 }
 
 // writeRunState 记录本次拉起的子进程 pid（启动期写、正常收尾时删）。
@@ -256,6 +273,7 @@ type Deps struct {
 	DbReady      func(binDir string, port int) bool                           // 数据库就绪探测（mysqladmin ping）
 	HttpHealth   func(url string) bool                                        // 后端 /api/v1/health 探测
 	PostShutdown func(url string)                                             // 后端 POST /api/v1/shutdown 优雅关闭
+	ProcessName  func(pid int) string                                         // 进程映像名（孤儿清理前核对 pid 是否被复用）
 	Sleep        func(time.Duration)                                          // 可注入以加速测试
 }
 
@@ -342,6 +360,26 @@ func DefaultDeps() Deps {
 		},
 		PostShutdown: func(url string) {
 			_, _ = http.Post(url, "application/json", nil)
+		},
+		// 进程映像名：tasklist CSV 首列（例 "trailmind-backend.exe","1234",...）。
+		// 查不到/本地化提示行（非 CSV）返回空串，调用方据此跳过清理，避免误杀被复用的 pid。
+		ProcessName: func(pid int) string {
+			cmd := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/NH", "/FO", "CSV")
+			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+			out, err := cmd.Output()
+			if err != nil {
+				return ""
+			}
+			line := strings.TrimSpace(string(out))
+			if !strings.HasPrefix(line, "\"") {
+				return ""
+			}
+			rest := strings.TrimPrefix(line, "\"")
+			name, _, found := strings.Cut(rest, "\"")
+			if !found {
+				return ""
+			}
+			return name
 		},
 		Sleep: time.Sleep,
 	}

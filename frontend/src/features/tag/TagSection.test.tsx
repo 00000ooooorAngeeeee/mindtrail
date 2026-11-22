@@ -71,6 +71,31 @@ describe('TagSection 标签面板（M4 任务二）', () => {
     expect(await screen.findByTestId('tag-filter-panel')).toBeInTheDocument()
   })
 
+  it('initialTagId：标签列表加载完成后自动打开该标签过滤视图（幂等，仅首次）', async () => {
+    filterMock.mockResolvedValue([])
+    render(<TagSection ws={ws} onOpenSessionEntry={() => {}} initialTagId={2} />)
+
+    await waitFor(() => expect(filterMock).toHaveBeenCalledWith(2))
+    expect(await screen.findByTestId('tag-filter-panel')).toBeInTheDocument()
+    expect(screen.getByText(/标签「架构」的条目/)).toBeInTheDocument()
+
+    // 幂等：列表刷新（新建标签触发 load）不会重复自动打开过滤（仅首次生效）
+    createMock.mockResolvedValue({ id: 3, workspaceId: 1, name: '新标签', entryCount: 0 })
+    fireEvent.change(screen.getByPlaceholderText('输入新标签名'), { target: { value: '新标签' } })
+    fireEvent.click(screen.getByText('新建标签'))
+    await waitFor(() => expect(createMock).toHaveBeenCalledWith(1, '新标签'))
+    expect(filterMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('tag-filter-panel')).toBeInTheDocument()
+  })
+
+  it('initialTagId 未命中：不自动打开过滤视图', async () => {
+    render(<TagSection ws={ws} onOpenSessionEntry={() => {}} initialTagId={999} />)
+    await screen.findAllByRole('button', { name: '技术选型' })
+
+    expect(filterMock).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('tag-filter-panel')).not.toBeInTheDocument()
+  })
+
   it('新建标签调用接口并刷新列表', async () => {
     createMock.mockResolvedValue({ id: 3, workspaceId: 1, name: '新标签', entryCount: 0 })
     listMock.mockResolvedValueOnce(tags).mockResolvedValue([...tags, { id: 3, workspaceId: 1, name: '新标签', entryCount: 0 }])

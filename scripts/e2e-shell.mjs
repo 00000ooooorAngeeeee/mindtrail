@@ -3,16 +3,27 @@
 //   壳进程存活 → 数据目录被初始化 → 13306 可 ping → 17860 health 200 → 终止壳 → mysqld/后端均退出。
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const RELEASE = 'E:\\DeepseekHarness\\mindtrail\\release'
+// 路径由脚本位置推导（2026-11 修复：此前硬编码 E:\DeepseekHarness，仓库换盘/换目录后脚本即失效）。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const RELEASE = process.env.E2E_RELEASE_DIR || path.join(ROOT, 'release')
 const SHELL = path.join(RELEASE, 'trailmind-shell.exe')
 const BIN = path.join(RELEASE, 'mysql', 'bin')
 const MYSQLADMIN = path.join(BIN, 'mysqladmin.exe')
-const APPDATA_ROOT = 'E:\\DeepseekHarness\\.shell-appdata'
+const APPDATA_ROOT = process.env.E2E_APPDATA_ROOT || path.join(os.tmpdir(), 'trailmind-shell-appdata')
 const DATA_DIR = path.join(APPDATA_ROOT, 'TrailMind', 'db')
-const LOG_DIR = 'E:\\DeepseekHarness\\.shell-logs'
+const LOG_DIR = process.env.E2E_LOG_DIR || path.join(os.tmpdir(), 'trailmind-shell-logs')
 mkdirSync(LOG_DIR, { recursive: true })
+
+for (const [label, p] of [['壳 exe', SHELL], ['便携 MySQL', path.join(BIN, 'mysqld.exe')]]) {
+  if (!existsSync(p)) {
+    console.error(`[S2b] 缺少${label}：${p}（先执行 npm run package）`)
+    process.exit(1)
+  }
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const results = []

@@ -97,6 +97,13 @@ export function locateExtractedMySQL(dir, version = MYSQL_VERSION, exists = exis
   return null
 }
 
+// 解压 zip 用的 tar：优先 Windows 自带 bsdtar（System32\tar.exe）。
+// 从 Git Bash / MSYS 环境启动时 PATH 里的 tar 是 GNU tar，会把 "E:\..." 当成远程主机（Cannot connect to E:）。
+export function resolveTarExe(systemRoot = process.env.SystemRoot, exists = existsSync) {
+  const winTar = systemRoot ? path.join(systemRoot, 'System32', 'tar.exe') : ''
+  return winTar && exists(winTar) ? winTar : 'tar.exe'
+}
+
 // —— 编排 ——
 
 function run(command, opts = {}) {
@@ -130,7 +137,7 @@ function ensureMySQL() {
     }
     mkdirSync(cacheDir, { recursive: true })
     console.log(`[package-desktop] 解压到 ${cacheDir} …`)
-    run(`tar.exe -xf "${zipPath}" -C "${cacheDir}"`)
+    run(`"${resolveTarExe()}" -xf "${zipPath}" -C "${cacheDir}"`)
     source = locateExtractedMySQL(cacheDir)
     if (!source) {
       console.error(`[package-desktop] 解压后未找到便携 MySQL（期望 ${mysqlExtractedDir(MYSQL_VERSION)} 或 bin/），zip 结构可能变化`)
@@ -167,7 +174,16 @@ function assembleRelease() {
   const backendAppImage = resolveBackendAppImage(ROOT)
   const mysqlDir = resolveMySQLDir(resolveVendorDir(ROOT))
   const releaseDir = resolveReleaseDir(ROOT)
-  if (existsSync(releaseDir)) rmSync(releaseDir, { recursive: true, force: true })
+  if (existsSync(releaseDir)) {
+    try {
+      rmSync(releaseDir, { recursive: true, force: true })
+    } catch (e) {
+      // 受限环境（agent 沙箱/安全策略）会拦下「一次删除上千文件」；给出可执行指引而不是一串堆栈。
+      console.error(`[package-desktop] 无法清空 ${releaseDir}：${e.message}`)
+      console.error('[package-desktop] 请先手动删除 release/ 再重跑 npm run package（普通终端不会遇到此限制）')
+      process.exit(1)
+    }
+  }
   mkdirSync(releaseDir, { recursive: true })
   for (const { from, to, isDir } of buildReleaseLayout({ shellExe, backendAppImage, mysqlDir })) {
     if (!existsSync(from)) {

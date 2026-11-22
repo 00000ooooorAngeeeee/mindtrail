@@ -6,7 +6,6 @@ import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
 import { bindCommits, getCommitDetail, getCommitDiff, getCommits, getSessionCommits, unbindCommit } from '../../api/git'
 import { filterEntriesByTag, listTags } from '../../api/tags'
 import { MockIntersectionObserver } from '../../test/intersectionObserver'
-import { ENTRY_TYPE_STORAGE_KEY } from './typeMemory'
 import { gitSuggestKey } from './gitTimeline'
 import type { Entry, GitCommit, Session } from '../../api/types'
 
@@ -114,11 +113,13 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     vi.useRealTimers()
   })
 
-  it('渲染标题、状态徽标与时间线条目（类型名 + 内容 + 时间戳）', async () => {
-    render(<SessionView sessionId={1} onBack={() => {}} />)
+  it('渲染状态徽标、工具条与时间线条目（页内标题/返回按钮已移除，由 App 工作区头承担）', async () => {
+    render(<SessionView sessionId={1} />)
 
-    expect(await screen.findByText('测试会话')).toBeInTheDocument()
-    expect(screen.getByText('进行中')).toBeInTheDocument()
+    expect(await screen.findByText('进行中')).toBeInTheDocument()
+    // 界面原型 02：SessionView 不再渲染页内大标题与返回按钮（60px 工作区头由 App 统一渲染）
+    expect(screen.queryByRole('heading', { name: '测试会话' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /返回/ })).not.toBeInTheDocument()
     const list = screen.getByRole('list')
     expect(within(list).getByText('🎯')).toBeInTheDocument()
     expect(within(list).getByText('目标')).toBeInTheDocument()
@@ -129,31 +130,65 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     expect(screen.getByText(/条目 2 条/)).toBeInTheDocument()
   })
 
-  it('追加条目：选类型输入内容回车提交（类型默认 action）', async () => {
-    addMock.mockResolvedValue({ id: 13, sessionId: 1, seq: 3, type: 'action', contentMd: '新动作', tags: [], createdAt: '2025-06-01T09:20:00' })
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+  it('页内快速记录框已删除（全局 72px .capture 取代），条目主体与操作入口保留', async () => {
+    render(<SessionView sessionId={1} />)
+    await screen.findByText('进行中')
 
-    expect((screen.getByLabelText('类型') as HTMLSelectElement).value).toBe('action')
-    fireEvent.change(screen.getByLabelText('记录内容'), { target: { value: '新动作' } })
-    fireEvent.keyDown(screen.getByLabelText('记录内容'), { key: 'Enter' })
-
-    await waitFor(() => expect(addMock).toHaveBeenCalledWith(1, { type: 'action', contentMd: '新动作' }))
-    expect(await screen.findByText('新动作')).toBeInTheDocument()
+    // 需求：删除页内 .quick-entry-bar / 记录内容输入（Ctrl+E 由 App 全局 handler 处理）
+    expect(document.querySelector('.quick-entry-bar')).toBeNull()
+    expect(screen.queryByLabelText('记录内容')).not.toBeInTheDocument()
+    expect(screen.getByText('完成目标')).toBeInTheDocument()
+    expect(screen.getAllByText('编辑').length).toBe(2)
+    expect(screen.getAllByText('插入').length).toBe(2)
   })
 
-  it('Shift+Enter 换行不提交，空白内容不提交', async () => {
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+  it('refreshSignal 变化：重载第 1 页并展示外部写入的新条目（快速记录后刷新）', async () => {
+    const created: Entry = {
+      id: 13,
+      sessionId: 1,
+      seq: 3,
+      type: 'decision',
+      contentMd: '全局快速记录的新条目',
+      tags: [],
+      createdAt: '2025-06-01T09:20:00',
+    }
+    getMock
+      .mockResolvedValueOnce(activeSession())
+      .mockResolvedValueOnce({ ...activeSession(), entryTotal: 3, entries: [...(activeSession().entries ?? []), created] })
+    const { rerender } = render(<SessionView sessionId={1} refreshSignal={0} />)
+    await screen.findByText('进行中')
+    expect(getMock).toHaveBeenCalledTimes(1)
 
-    fireEvent.change(screen.getByLabelText('记录内容'), { target: { value: '换行前' } })
-    fireEvent.keyDown(screen.getByLabelText('记录内容'), { key: 'Enter', shiftKey: true })
-    fireEvent.keyDown(screen.getByLabelText('记录内容'), { key: 'Enter', shiftKey: true })
-    expect(addMock).not.toHaveBeenCalled()
+    rerender(<SessionView sessionId={1} refreshSignal={1} />)
 
-    fireEvent.change(screen.getByLabelText('记录内容'), { target: { value: '   ' } })
-    fireEvent.keyDown(screen.getByLabelText('记录内容'), { key: 'Enter' })
-    expect(addMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2))
+    expect(getMock).toHaveBeenLastCalledWith(1, 1, 50) // 重载第 1 页（PAGE_SIZE=50）
+    expect(await screen.findByText('全局快速记录的新条目')).toBeInTheDocument()
+    expect(screen.getByText(/条目 3 条/)).toBeInTheDocument()
+  })
+
+  it('onEntryCountChange：会话加载完成与条目数变化时上报（entryTotal 优先）', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    deleteEntryMock.mockResolvedValue(undefined)
+    const onCount = vi.fn()
+    render(<SessionView sessionId={1} onEntryCountChange={onCount} />)
+    await screen.findByText('进行中')
+
+    await waitFor(() => expect(onCount).toHaveBeenCalledWith(2))
+
+    // 删除条目后条目总数变化 → 再次上报（工作区头 meta 跟随）
+    fireEvent.click(screen.getAllByText('删除')[1])
+    await waitFor(() => expect(onCount).toHaveBeenCalledWith(1))
+  })
+
+  it('onEntryCountChange：entryTotal 缺失时回退已加载条目数', async () => {
+    const noTotal = { ...activeSession(), entryTotal: undefined }
+    getMock.mockResolvedValue(noTotal)
+    const onCount = vi.fn()
+    render(<SessionView sessionId={1} onEntryCountChange={onCount} />)
+    await screen.findByText('进行中')
+
+    await waitFor(() => expect(onCount).toHaveBeenCalledWith(2))
   })
 
   it('编辑条目：改内容保存调用更新接口并刷新显示', async () => {
@@ -279,7 +314,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getMock.mockResolvedValueOnce(activeSession()).mockResolvedValueOnce(completed)
     updateSessionMock.mockResolvedValue(completed)
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+    await screen.findByText('进行中')
 
     fireEvent.click(screen.getByText('结束会话'))
     fireEvent.change(screen.getByLabelText('结束总结'), { target: { value: '总结内容' } })
@@ -289,17 +324,20 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     expect(await screen.findByText('已完成')).toBeInTheDocument()
   })
 
-  it('已完成会话：类型下拉仅剩 review/note', async () => {
+  it('已完成会话：插入面板类型下拉仅剩 review/note', async () => {
     getMock.mockResolvedValue({
       ...activeSession(),
       status: 'completed',
       endedAt: '2025-06-01T11:00:00',
     })
-    render(<SessionView sessionId={1} onBack={() => {}} />)
+    render(<SessionView sessionId={1} />)
     await screen.findByText('已完成')
 
-    const select = screen.getByLabelText('类型') as HTMLSelectElement
+    fireEvent.click(screen.getAllByText('插入')[0])
+    const select = screen.getByLabelText('插入类型') as HTMLSelectElement
     expect(Array.from(select.options).map((o) => o.value)).toEqual(['review', 'note'])
+    // 默认落 review（已完成会话不允许再写 action 类型）
+    expect(select.value).toBe('review')
   })
 
   it('无限滚动：哨兵进入视口自动加载下一页（每页 50，无「加载更多」按钮）', async () => {
@@ -328,38 +366,21 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     expect(await screen.findByText('最后1')).toBeInTheDocument()
   })
 
-  it('快速记录类型记忆：追加后重进页面恢复上次类型（03 §4）', async () => {
-    addMock.mockResolvedValue({ id: 13, sessionId: 1, seq: 3, type: 'decision', contentMd: '记一次', tags: [], createdAt: '2025-06-01T09:20:00' })
-    const { unmount } = render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
-
-    fireEvent.change(screen.getByLabelText('类型'), { target: { value: 'decision' } })
-    fireEvent.change(screen.getByLabelText('记录内容'), { target: { value: '记一次' } })
-    fireEvent.keyDown(screen.getByLabelText('记录内容'), { key: 'Enter' })
-    await waitFor(() => expect(addMock).toHaveBeenCalled())
-    expect(localStorage.getItem(ENTRY_TYPE_STORAGE_KEY)).toBe('decision')
-
-    unmount()
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
-
-    expect((screen.getByLabelText('类型') as HTMLSelectElement).value).toBe('decision')
-  })
-
-  it('Ctrl+E 聚焦快速记录框（03 §5 快捷键）', async () => {
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+  it('Ctrl+E 不再由会话页处理（全局快速记录条由 App 统一接管，03 §5）', async () => {
+    render(<SessionView sessionId={1} />)
+    await screen.findByText('进行中')
 
     fireEvent.keyDown(document, { key: 'e', ctrlKey: true })
 
-    expect(screen.getByLabelText('记录内容')).toHaveFocus()
+    // 页内已无快速记录输入框，Ctrl+E 不会在会话页聚焦任何元素
+    expect(screen.queryByLabelText('记录内容')).not.toBeInTheDocument()
   })
 
   // ---------- Git 绑定（07 §6 任务三） ----------
 
   it('无仓库会话：不请求 Git 接口也不渲染面板', async () => {
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+    await screen.findByText('进行中')
 
     expect(getCommitsMock).not.toHaveBeenCalled()
     expect(getSessionCommitsMock).not.toHaveBeenCalled()
@@ -371,7 +392,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getCommitsMock.mockResolvedValueOnce([commit(H1, 'feat: 第一个提交', ['a.txt', 'b.txt']), commit(H2, 'feat: 第二个提交')])
     getSessionCommitsMock.mockResolvedValueOnce([{ entryId: 11, commitHash: H1, repoPath: 'D:/repo' }])
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+    await screen.findByText('进行中')
 
     fireEvent.click(screen.getByText(/Git 时间线（2 个提交 · 1 未绑定）/))
 
@@ -387,7 +408,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getCommitsMock.mockResolvedValueOnce([])
     getSessionCommitsMock.mockResolvedValueOnce([])
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+    await screen.findByText('进行中')
 
     fireEvent.click(screen.getByText(/Git 时间线（0 个提交）/))
 
@@ -410,7 +431,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
       return [...hashes]
     })
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+    await screen.findByText('进行中')
     expect(screen.queryByText(/检测到新提交/)).not.toBeInTheDocument()
 
     // 新提交经 5s 轮询进入未绑定缓冲 → 建议卡片出现（PRD C3.2）
@@ -435,7 +456,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getCommitsMock.mockResolvedValue([commit(H1, 'feat: 提交')])
     getSessionCommitsMock.mockResolvedValue([])
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+    await screen.findByText('进行中')
     await waitFor(() => expect(screen.queryAllByText(/检测到新提交/).length).toBeGreaterThan(0))
 
     fireEvent.click(screen.getByText('忽略'))
@@ -527,7 +548,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     try {
       exportMock.mockResolvedValue('---\nformat: trailmind-session\n---')
       render(<SessionView sessionId={1} onBack={() => {}} />)
-      await screen.findByText('测试会话')
+      await screen.findByText('进行中')
 
       fireEvent.click(screen.getByText('导出 Markdown'))
 
@@ -570,7 +591,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
         entryCount: 0,
       })
       render(<SessionView sessionId={1} onBack={() => {}} />)
-      await screen.findByText('测试会话')
+      await screen.findByText('进行中')
 
       fireEvent.click(screen.getByText('导出 JSON'))
 
@@ -603,7 +624,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
       },
     ])
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('测试会话')
+    await screen.findByText('进行中')
 
     // 时间线默认可见
     expect(screen.getByText('报错了')).toBeInTheDocument()

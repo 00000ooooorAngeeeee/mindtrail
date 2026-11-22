@@ -1,58 +1,221 @@
-/* 会话时间线（03 §5/§6）：垂直时间线（时间戳列 + 轴线 + 类型着色圆点/图标）、底部常驻快速记录框 */
+/* 会话时间线（03 §5/§6 + 界面原型 02 工作台语言）：
+   40px 页内工具条 + 垂直时间线（mono 时间戳列 + 类型着色圆点/左缘 + 白卡片）+ Git 面板 + 条目编辑/插入/过滤。
+   大标题与返回按钮由 App 的 60px 工作区头统一渲染，本文件不提供。
+   视觉：暖纸底 / 白卡片 / 1px 细线 / 类型色 token；全站无 animation / transition（原型验收会 grep）。 */
 
+/* SessionView 自身为滚动容器（App 的 .session-tab-pane 为 overflow:hidden 的 flex 列） */
 .session-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   width: 100%;
-  max-width: 760px;
+  max-width: 860px;
   margin: 0 auto;
+  padding: 0 20px 28px;
+  color: var(--ink);
 }
 
-.session-header {
-  margin-bottom: 12px;
+.session-loading,
+.session-empty {
+  font-size: 12px;
+  color: var(--ink-3);
+  padding: 16px 0;
 }
 
-.session-title-row {
+.session-view .muted {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.session-view .error {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--danger-bg, var(--surface-2));
+  color: var(--clay);
+  font-size: 12px;
+}
+
+/* 页内工具条（40px，与原型 .canvas-bar 同语言）：状态/时间跨度/仓库 + 过滤/导出/结束；
+   滚动时 sticky 常驻（无动画），条目滚动区域在下方。 */
+.session-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  min-height: 40px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 10px;
+  background: var(--paper);
 }
 
-.session-title-row h2 {
-  margin: 0;
-}
-
-.status-badge {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 10px;
+.session-bar .status-badge {
+  font-size: 9.5px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
   white-space: nowrap;
 }
 
-.status-active {
-  background: #e0f2fe;
-  color: #0369a1;
+.session-bar .status-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
-.status-completed {
-  background: #dcfce7;
-  color: #15803d;
+.session-bar .status-completed {
+  background: var(--surface-2);
+  color: var(--ink-3);
 }
 
+.session-span {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.session-repo {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-3);
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.session-bar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+}
+
+.session-filter-label {
+  font-size: 10px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.session-filter-select {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 10.5px;
+}
+
+.session-filter-select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* 通用页内按钮（限制在 .session-view 作用域，避免影响原型壳层同名类） */
+.session-view .text-btn {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.session-view .text-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.session-view .text-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.session-view .primary-btn {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-control);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.session-view .primary-btn:hover {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+.session-view .primary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 结束会话面板（review 总结写入条目） */
 .complete-panel {
   display: flex;
+  flex-direction: column;
   gap: 8px;
-  align-items: flex-start;
-  margin: 8px 0;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--surface);
 }
 
 .complete-panel textarea {
-  flex: 1;
   min-height: 56px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  resize: vertical;
 }
 
+.complete-panel textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.complete-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* 时间线 */
 .entry-list {
   list-style: none;
   padding: 0;
-  margin: 12px 0;
+  margin: 10px 0;
 }
 
 .entry-item {
@@ -67,72 +230,77 @@
 /* 左侧时间戳列 + 轴线 */
 .entry-time-col {
   position: relative;
-  width: 44px;
+  width: 46px;
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 6px;
+  padding-top: 8px;
 }
 
 .entry-time {
-  font-size: 12px;
-  color: var(--muted-weak);
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-3);
 }
 
 .entry-dot {
-  width: 10px;
-  height: 10px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  margin-top: 6px;
-  background: var(--entry-color, #64748b);
+  margin-top: 7px;
+  background: var(--entry-color, var(--accent));
   flex: none;
 }
 
 .entry-item:not(:last-child) .entry-time-col::after {
   content: '';
   position: absolute;
-  top: 34px;
+  top: 32px;
   bottom: -10px;
   left: 50%;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--border);
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--line);
 }
 
+/* 条目卡片：白底 + 1px 细线 + 类型色左缘（03 §6 着色，纯静态无动画） */
 .entry-card {
   flex: 1;
-  border: 1px solid var(--border, var(--border));
-  border-left-width: 4px;
-  border-left-color: var(--entry-color, #64748b);
-  border-radius: 8px;
-  padding: 8px 12px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--entry-color, var(--accent));
+  border-radius: var(--r-panel);
+  padding: 9px 12px 8px;
   margin-bottom: 8px;
-  background: var(--card);
+  background: var(--surface);
 }
 
 .entry-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   margin-bottom: 4px;
 }
 
 .entry-icon {
-  font-size: 14px;
+  font-size: 12px;
+  line-height: 1;
 }
 
 .entry-chip {
-  font-size: 12px;
-  padding: 1px 8px;
-  border-radius: 9px;
-  background: var(--chip-bg);
-  color: var(--text-secondary);
+  font-size: 10px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--ink-2);
 }
 
 .entry-seq {
-  font-size: 12px;
-  color: var(--muted-weak);
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-3);
   margin-left: auto;
 }
 
@@ -141,40 +309,99 @@
   white-space: pre-wrap;
   word-break: break-word;
   font-family: inherit;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink);
 }
 
 .entry-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 5px;
+  margin-top: 6px;
 }
 
 .tag-chip {
-  font-size: 12px;
-  padding: 1px 7px;
-  border-radius: 9px;
-  background: var(--brand-bg);
-  color: var(--brand);
+  font-size: 10px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-3);
 }
 
 .entry-actions {
   display: flex;
-  gap: 8px;
+  gap: 2px;
   margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
 }
 
+.entry-actions button {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.entry-actions button:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.entry-actions button.danger:hover {
+  background: var(--danger-bg, var(--surface-2));
+  color: var(--clay);
+}
+
+/* 编辑 / 插入面板 */
 .entry-edit {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
+.entry-edit select,
+.entry-edit textarea,
+.entry-edit input {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.entry-edit select {
+  height: 28px;
+  padding: 0 8px;
+  align-self: flex-start;
+}
+
+.entry-edit select:focus,
+.entry-edit textarea:focus,
+.entry-edit input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
 .entry-edit textarea {
-  min-height: 60px;
+  min-height: 64px;
   width: 100%;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.entry-edit-actions {
+  display: flex;
+  gap: 8px;
 }
 
 /* 补记时间输入（PRD C2.4：编辑/插入面板） */
@@ -182,78 +409,71 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .entry-time-label input {
   flex: 1;
   max-width: 220px;
+  height: 28px;
+  padding: 0 8px;
 }
 
 .entry-sentinel {
   height: 1px;
 }
 
-/* 底部常驻快速记录框（03 §3.5/§4；sticky 保证滚动时始终可见） */
-.quick-entry-bar {
-  position: sticky;
-  bottom: 0;
-  background: var(--app-bg, var(--card));
-  padding: 10px 0 12px;
-  border-top: 1px solid var(--border, var(--border));
+/* 搜索跳转高亮（PRD D2「跳转后目标高亮」）：静态 accent-soft 底 2s 后由组件状态移除，无动画 */
+.entry-item.entry-flash .entry-card {
+  border-color: var(--accent);
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
 }
 
-.quick-entry {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.quick-entry textarea {
-  flex: 1;
-  min-height: 40px;
-}
-
-/* 条目类型色（03 §6 色板，CSS 变量供圆点与左缘共用） */
+/* 条目类型色（03 §6 色板 → 主题 token；缺失时按现有 5 类映射） */
 .entry-type-goal {
-  --entry-color: #3b82f6;
-}
-
-.entry-type-action {
-  --entry-color: #06b6d4;
-}
-
-.entry-type-decision {
-  --entry-color: #8b5cf6;
-}
-
-.entry-type-artifact {
-  --entry-color: #10b981;
-}
-
-.entry-type-error {
-  --entry-color: #ef4444;
-}
-
-.entry-type-test {
-  --entry-color: #f97316;
-}
-
-.entry-type-review {
-  --entry-color: #ec4899;
-}
-
-.entry-type-next {
-  --entry-color: #eab308;
+  --entry-color: var(--type-goal, var(--accent));
 }
 
 .entry-type-context {
-  --entry-color: var(--text-secondary);
+  --entry-color: var(--type-context, var(--type-goal, var(--accent)));
 }
 
 .entry-type-prompt {
-  --entry-color: #6366f1;
+  --entry-color: var(--type-prompt, var(--type-artifact, var(--blue)));
+}
+
+.entry-type-action {
+  --entry-color: var(--type-action, var(--type-decision, var(--accent)));
+}
+
+.entry-type-artifact {
+  --entry-color: var(--type-artifact, var(--blue));
+}
+
+.entry-type-decision {
+  --entry-color: var(--type-decision, var(--accent));
+}
+
+.entry-type-error {
+  --entry-color: var(--type-error, var(--clay));
+}
+
+.entry-type-test {
+  --entry-color: var(--type-test, var(--type-goal, var(--accent)));
+}
+
+.entry-type-review {
+  --entry-color: var(--type-review, var(--ink-3));
+}
+
+.entry-type-next {
+  --entry-color: var(--type-next, var(--type-goal, var(--accent)));
+}
+
+.entry-type-note {
+  --entry-color: var(--type-note, var(--type-review, var(--ink-3)));
 }
 
 /* ---- Git 绑定（07 §6 任务三）：建议卡片、时间线面板、commit 徽标 ---- */
@@ -264,11 +484,13 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 9px 12px;
   margin: 0 0 10px;
-  border: 1px solid var(--info-border);
-  border-radius: 8px;
-  background: var(--info-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--blue-soft, var(--surface-2));
+  color: var(--ink-2);
+  font-size: 11.5px;
 }
 
 .git-suggest p {
@@ -277,32 +499,65 @@
   min-width: 200px;
 }
 
+.git-suggest code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
 .git-suggest .muted {
-  font-size: 12px;
+  font-size: 10.5px;
+}
+
+.git-suggest button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.git-suggest button:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.git-suggest button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Git 时间线面板（PRD C3.6：独立于条目的提交对照） */
 .git-panel {
   margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--border, var(--border));
-  border-radius: 8px;
-  background: var(--card);
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--surface);
 }
 
 .git-panel-toggle {
   border: none;
   background: none;
   padding: 2px 0;
-  font-size: 13px;
+  font-family: inherit;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--ink-2);
   cursor: pointer;
 }
 
 .git-commit-list {
   list-style: none;
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   padding: 0;
 }
 
@@ -311,8 +566,9 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 5px 0;
-  border-top: 1px solid var(--chip-bg);
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
 }
 
 .git-commit-item:first-child {
@@ -320,35 +576,61 @@
 }
 
 .commit-hash {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: 10px;
   padding: 1px 6px;
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--chip-bg);
-  color: var(--text-secondary);
+  background: var(--surface-2);
+  color: var(--ink-2);
 }
 
 .commit-msg {
   flex: 1;
   min-width: 160px;
-  font-size: 13px;
-  color: var(--text);
+  font-size: 11.5px;
+  color: var(--ink);
 }
 
 .commit-meta {
-  font-size: 12px;
-  color: var(--muted-weak);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--ink-3);
   white-space: nowrap;
 }
 
 .commit-bound {
-  font-size: 12px;
-  color: #15803d;
-  background: #dcfce7;
-  border: none;
-  border-radius: 9px;
-  padding: 1px 8px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-family: inherit;
+  font-size: 10px;
   cursor: pointer;
+}
+
+.git-commit-item button:not(.commit-bound) {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.git-commit-item button:not(.commit-bound):hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.git-commit-item button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* 条目卡片的 commit 徽标（绑定证据，06 §5） */
@@ -356,28 +638,26 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 4px;
-}
-
-.commit-badge {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
-  padding: 1px 7px;
-  border: 1px solid #bbf7d0;
-  border-radius: 9px;
-  background: #f0fdf4;
-  color: #166534;
-  cursor: pointer;
-}
-
-/* ---- 任务四：头部操作、Markdown 渲染、commit 详情弹层 ---- */
-.session-header-actions {
-  display: flex;
-  gap: 8px;
   margin-top: 6px;
 }
 
-/* 条目卡片 GFM 渲染（06 §9：代码块/列表/引用/粗斜体） */
+.commit-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.commit-badge:hover {
+  border-color: var(--accent);
+}
+
+/* ---- 条目卡片 GFM 渲染（06 §9：代码块/列表/引用/粗斜体） ---- */
 .entry-md {
   white-space: normal;
 }
@@ -401,19 +681,19 @@
 }
 
 .entry-md pre {
-  background: var(--code-bg);
-  border: 1px solid var(--code-border);
-  border-radius: 6px;
-  padding: 6px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  padding: 7px 10px;
   overflow-x: auto;
-  font-size: 13px;
+  font-size: 11.5px;
 }
 
 .entry-md code {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 13px;
-  background: var(--chip-bg);
-  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: var(--surface-2);
+  border-radius: 3px;
   padding: 0 4px;
 }
 
@@ -425,8 +705,8 @@
 .entry-md blockquote {
   margin: 4px 0;
   padding-left: 10px;
-  border-left: 3px solid var(--border-strong);
-  color: var(--text-secondary);
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-2);
 }
 
 /* commit 详情弹层（PRD C3.5） */
@@ -441,45 +721,64 @@
 }
 
 .modal {
-  background: var(--card);
-  border-radius: 12px;
-  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  padding: 16px 20px;
   max-width: 560px;
   width: calc(100% - 40px);
   max-height: 80vh;
   overflow-y: auto;
-  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.25);
+  box-shadow: 0 16px 48px rgba(30, 32, 28, 0.2);
+  color: var(--ink);
 }
 
 .modal h3 {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.modal p {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.modal .muted {
+  color: var(--ink-3);
 }
 
 .commit-detail-hash code {
   word-break: break-all;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
-  background: var(--chip-bg);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 2px 6px;
+  color: var(--ink-2);
 }
 
 .commit-msg-full {
   white-space: pre-wrap;
   word-break: break-word;
-  background: var(--code-bg);
-  border: 1px solid var(--code-border);
-  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
   padding: 8px 10px;
-  font-size: 13px;
+  font-family: var(--mono);
+  font-size: 11.5px;
   margin: 4px 0;
+  color: var(--ink);
 }
 
 .commit-files {
   margin: 4px 0;
   padding-left: 20px;
-  font-size: 13px;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: var(--ink-2);
   max-height: 160px;
   overflow-y: auto;
 }
@@ -493,9 +792,9 @@
 }
 
 .commit-diff-file {
-  border: 1px solid var(--code-border);
-  border-radius: 6px;
-  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
   overflow: hidden;
 }
 
@@ -505,8 +804,9 @@
   gap: 8px;
   padding: 4px 8px;
   cursor: pointer;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-2);
 }
 
 .commit-diff-path {
@@ -515,26 +815,27 @@
 
 .commit-diff-stats {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .diff-added {
-  color: #16a34a;
+  color: var(--accent-text);
   margin-right: 4px;
 }
 
 .diff-deleted {
-  color: #dc2626;
+  color: var(--clay);
 }
 
 .commit-diff-text {
   margin: 0;
   padding: 0;
   overflow-x: auto;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: 11px;
   line-height: 1.5;
-  border-top: 1px solid var(--code-border);
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
 }
 
 .commit-diff-text > div {
@@ -544,51 +845,57 @@
 }
 
 .diff-line-add {
-  background: rgba(22, 163, 74, 0.12);
+  background: var(--accent-soft);
 }
 
 .diff-line-del {
-  background: rgba(220, 38, 38, 0.12);
+  background: var(--danger-bg, var(--surface-2));
 }
 
 .diff-line-hunk {
-  background: var(--chip-bg);
-  color: var(--text-secondary);
+  background: var(--surface-2);
+  color: var(--ink-3);
 }
 
 .modal-actions {
   display: flex;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
-/* 搜索跳转定位闪烁（PRD D2「跳转后目标高亮闪烁」）：1s 呼吸 2 次后消失 */
-.entry-item.entry-flash {
-  animation: entry-flash 1s ease-in-out 2;
+.modal-actions button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
 }
 
-@keyframes entry-flash {
-  0%, 100% {
-    background: transparent;
-  }
-  50% {
-    background: rgba(79, 107, 255, 0.12);
-  }
+.modal-actions button:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
-/* 会话内标签过滤（M4 任务二，PRD D4「会话页按标签过滤」）。 */
-.session-tag-filter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--text-secondary);
+.modal-actions button.danger {
+  color: var(--clay);
+  border-color: var(--line);
 }
 
-.session-tag-filter select {
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card);
+.modal-actions button.danger:hover {
+  border-color: var(--clay);
+}
+
+/* 会话内标签过滤（M4 任务二，PRD D4「会话页按标签过滤」） */
+.session-filtered {
+  margin-top: 4px;
+}
+
+/* 会话工具条下方静态提示（过滤中/空态等） */
+.session-view .muted.session-loading,
+.session-view .muted.session-empty {
+  color: var(--ink-3);
 }

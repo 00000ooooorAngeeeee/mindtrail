@@ -14,6 +14,7 @@ type stubEnv struct {
 	dbUp      bool
 	backendUp bool
 	files     map[string]string // 运行态文件内容（pidfile）
+	procNames map[int]string    // pid → 进程映像名（孤儿清理前核对用；缺省空 = 查不到）
 }
 
 func (s *stubEnv) deps() Deps {
@@ -80,6 +81,7 @@ func (s *stubEnv) deps() Deps {
 		DbReady:      func(binDir string, port int) bool { return s.dbUp },
 		HttpHealth:   func(url string) bool { return true },
 		PostShutdown: func(url string) { s.calls = append(s.calls, "shutdown:"+url) },
+		ProcessName:  func(pid int) string { return s.procNames[pid] },
 		Sleep:        func(time.Duration) {},
 	}
 }
@@ -367,7 +369,7 @@ func TestCleanupStaleNoFile(t *testing.T) {
 
 // 强杀遗留：上次记录的 db + backend pid 都要被停掉，且运行态文件被删除。
 func TestCleanupStaleStopsRecordedProcesses(t *testing.T) {
-	st := &stubEnv{}
+	st := &stubEnv{procNames: map[int]string{111: "mysqld.exe", 222: "trailmind-backend.exe"}}
 	d := st.deps()
 	p := ResolveRunStatePath("C:\\appdata")
 	st.files[p] = MarshalRunState(RunState{DbPid: 111, BackendPid: 222})
@@ -400,5 +402,39 @@ func TestRunClearsRunStateOnNormalExit(t *testing.T) {
 	}
 	if _, ok := st.files[ResolveRunStatePath("C:\\appdata")]; ok {
 		t.Fatal("正常收尾后运行态文件应被删除")
+	}
+}
+
+// pid 被系统复用（映像名不符）：不得 taskkill/shutdown 无关进程，只删除运行态文件。
+func TestCleanupStaleSkipsReusedPids(t *testing.T) {
+	st := &stubEnv{procNames: map[int]string{111: "chrome.exe", 222: "explorer.exe"}}
+	st.files = map[string]string{}
+	p := ResolveRunStatePath("C:////appdata")
+	st.files[p] = MarshalRunState(RunState{DbPid: 111, BackendPid: 222})
+	fastShell(st.deps()).CleanupStale("C:////appdata", "D:////app")
+
+	seq := strings.Join(st.calls, " ")
+	if strings.Contains(seq, "shutdown:") || strings.Contains(seq, "run:mysqladmin.exe") {
+		t.Fatalf("pid 已被复用，不应停任何进程：%q", seq)
+	}
+	if !strings.Contains(seq, "unlink:"+RunStateName) {
+		t.Fatalf("运行态文件仍应删除：%q", seq)
+	}
+}
+
+// pid 已退出（查不到进程名）：只删除运行态文件，不做无谓的 kill。
+func TestCleanupStaleSkipsDeadPids(t *testing.T) {
+	st := &stubEnv{}
+	st.files = map[string]string{}
+	p := ResolveRunStatePath("C:////appdata")
+	st.files[p] = MarshalRunState(RunState{DbPid: 111, BackendPid: 222})
+	fastShell(st.deps()).CleanupStale("C:////appdata", "D:////app")
+
+	seq := strings.Join(st.calls, " ")
+	if strings.Contains(seq, "shutdown:") || strings.Contains(seq, "run:mysqladmin.exe") {
+		t.Fatalf("进程已退出，不应再停：%q", seq)
+	}
+	if !strings.Contains(seq, "unlink:"+RunStateName) {
+		t.Fatalf("运行态文件仍应删除：%q", seq)
 	}
 }

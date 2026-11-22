@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { batchDeleteTags, batchMergeTags, createTag, deleteTag, filterEntriesByTag, listTags, mergeTag, renameTag } from '../../api/tags'
 import type { TagInfo, TaggedEntry, Workspace } from '../../api/types'
 import { ENTRY_TYPE_LABELS } from '../../api/types'
@@ -19,10 +19,13 @@ import './tag.css'
 export function TagSection({
   ws,
   onOpenSessionEntry,
+  initialTagId,
 }: {
   ws: Workspace
   /** 跳转：定位到会话内条目（page 由父级按 seq 估算）。 */
   onOpenSessionEntry: (sessionId: number, entryId: number, seq: number) => void
+  /** 侧栏标签云点击定位：标签列表首次加载完成后自动打开该标签的过滤视图（幂等，仅首次）。 */
+  initialTagId?: number
 }) {
   const [tags, setTags] = useState<TagInfo[]>([])
   const [loading, setLoading] = useState(false)
@@ -73,6 +76,17 @@ export function TagSection({
       setFilterLoading(false)
     }
   }
+
+  // 侧栏标签云点击定位（v1.1 标签云 → 工作区标签面板）：标签列表首次加载完成后自动打开该标签过滤视图。
+  // 幂等：同一个 initialTagId 只触发一次（后续列表刷新不重复打开）；切换侧栏另一个标签时按新 id 再打开一次。
+  const initialTagHandledRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (initialTagId == null || initialTagHandledRef.current === initialTagId) return
+    const tag = tags.find((t) => t.id === initialTagId)
+    if (!tag) return
+    initialTagHandledRef.current = initialTagId
+    void openFilter(tag)
+  }, [initialTagId, tags]) // eslint-disable-line react-hooks/exhaustive-deps -- openFilter 仅依赖入参 tag
 
   const handleCreate = async () => {
     const trimmed = name.trim()
@@ -215,8 +229,12 @@ export function TagSection({
       ) : tags.length === 0 ? (
         <p className="muted">暂无标签（在条目中加标签会自动创建）</p>
       ) : (
-        <>
+        <div className="tag-card">
           {/* 标签云（v1.1 P1，PRD D4「标签云视图 P1」）：热度分档字号 + 点击过滤 */}
+          <div className="tag-card-head">
+            <span>标签云</span>
+            <span className="tag-card-count">{tags.length} 个</span>
+          </div>
           <TagCloud tags={tags} activeTagId={filterTag?.id} onPick={(t) => void openFilter(t)} />
           <ul className="tag-list">
           {tags.map((t) => (
@@ -301,7 +319,7 @@ export function TagSection({
             </li>
           ))}
           </ul>
-        </>
+        </div>
       )}
 
       <div className="create-form">

@@ -1,0 +1,148 @@
+/* 72px 快速记录条（原型 .capture / .type-btn / .cap-input / .cap-status / .cap-btn） */
+
+.capture {
+  height: 72px;
+  flex: 0 0 72px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--line);
+  position: relative;
+}
+
+.type-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--ink-2);
+  min-width: 78px;
+  white-space: nowrap;
+}
+
+.type-btn:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.type-btn i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: block;
+}
+
+.type-btn .caret {
+  margin-left: auto;
+  font-size: 9px;
+  color: var(--ink-3);
+}
+
+.type-menu {
+  position: absolute;
+  left: 16px;
+  bottom: 52px;
+  z-index: 40;
+  width: 130px;
+  max-height: 300px;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow);
+}
+
+.type-menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-control);
+  font-size: 12px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.type-menu button:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.type-menu button.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.type-menu i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cap-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  color: var(--ink);
+  caret-color: var(--accent);
+  outline: none;
+}
+
+.cap-input::placeholder {
+  color: var(--ink-3);
+}
+
+.cap-status {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  min-width: 110px;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
+}
+
+.cap-btn {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cap-btn:hover {
+  background: var(--accent-hover);
+}
+
+.cap-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+:root[data-theme='dark'] .cap-btn {
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+}
+
+:root[data-theme='dark'] .cap-btn:hover {
+  background: var(--primary-bg-hover);
+}

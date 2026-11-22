@@ -10,6 +10,7 @@ import {
   cdpListUrl,
   buildShellEnv,
   ensureWebViewDataDir,
+  isAppPageUrl,
   parseDevToolsActivePort,
   pickPageTarget,
   resolveBuildOutputPath,
@@ -89,6 +90,17 @@ test('pickPageTarget：跳过非 page 目标，优先本应用页面', () => {
     { type: 'service_worker', url: 'http://127.0.0.1:17860/sw', webSocketDebuggerUrl: 'ws://x/sw' },
   ]
   assert.strictEqual(pickPageTarget(targets, 17860).webSocketDebuggerUrl, 'ws://x/app')
+})
+
+test('pickPageTarget：frameless 反代后窗口 URL 为 wails.localhost 也能命中', () => {
+  const targets = [
+    { type: 'page', url: 'about:blank', webSocketDebuggerUrl: 'ws://x/blank' },
+    { type: 'page', url: 'http://wails.localhost/', webSocketDebuggerUrl: 'ws://x/app' },
+  ]
+  assert.strictEqual(pickPageTarget(targets, 17860).webSocketDebuggerUrl, 'ws://x/app')
+  assert.strictEqual(isAppPageUrl('http://wails.localhost/'), true)
+  assert.strictEqual(isAppPageUrl('http://127.0.0.1:17860/'), true)
+  assert.strictEqual(isAppPageUrl('about:blank'), false)
 })
 
 test('pickPageTarget：多页面时取最后创建的主窗口', () => {

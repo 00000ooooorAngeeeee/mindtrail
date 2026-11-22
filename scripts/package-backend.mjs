@@ -7,10 +7,10 @@
 //   4) jlink 生成最小 JRE（backend/target/jre，--strip-debug --no-header-files --no-man-pages）；
 //   5) jpackage --type app-image 产出 app-image（bundled JRE + 图标 branding/icon.ico）。
 // 图标约定：改 branding/icon.ico 后重跑本脚本即替换 exe 图标；图标缺失时自动生成占位（buildPlaceholderIco）。
-// 前置：backend/target/trailmind-backend-0.0.1.jar 已由 `npm run build`（mvn package）产出；本机装 JDK 21（jdeps/jlink/jpackage）。
+// 前置：backend/target/trailmind-backend-0.0.1.jar 已由 `npm run build`（mvn package）产出；本机装 JDK 21+（jdeps/jlink/jpackage；17 打不出可运行 runtime）。
 // 用法：node scripts/package-backend.mjs
 import { spawnSync } from 'node:child_process'
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -18,7 +18,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BACKEND = path.join(ROOT, 'backend')
 const TARGET = path.join(BACKEND, 'target')
 const JAR = path.join(TARGET, 'trailmind-backend-0.0.1.jar')
-const EXPLODED = path.join(TARGET, 'exploded')
 const JRE = path.join(TARGET, 'jre')
 const JPACKAGE_INPUT = path.join(TARGET, 'jpackage-input')
 const APP_IMAGE = path.join(TARGET, 'trailmind-backend')
@@ -83,7 +82,10 @@ export function buildJpackageArgs({ dest, inputDir, name, mainJar, mainClass, ru
   ]
 }
 
-// 从候选 JDK 目录名中挑选打包用 JDK（优先 preferred=21，其次 17，回退 null）。
+// 从候选 JDK 目录名中挑选打包用 JDK：优先 preferred=21，其次「比 21 新的最小版本」（如 25）。
+// **绝不回退到更旧的 JDK**：后端 pom 声明 Java 21（class 文件版本 65），用 JDK 17 的 jlink/jpackage
+// 打出的运行时无法加载该字节码（jdeps 也会直接报 Unsupported class file major version）——
+// 2026-11 修复：原实现「无 21 回退 17」，在本机只剩 jdk-17/jdk-25 时必然产出不可启动的后端 app-image。
 export function preferJdkDir(names, preferred = 21) {
   const major = (n) => {
     const m = /(?:jdk[-\s]*|temurin[-\s]*|msopenjdk[-\s]*|openjdk[-\s]*|zulu[-\s]*)(\d+)/i.exec(n)
@@ -91,8 +93,16 @@ export function preferJdkDir(names, preferred = 21) {
   }
   const exact = names.filter((n) => major(n) === preferred).sort()
   if (exact.length) return exact[0]
-  const lower = names.filter((n) => major(n) >= 17 && major(n) < preferred).sort((a, b) => major(b) - major(a))
-  return lower[0] ?? null
+  const higher = names
+    .filter((n) => major(n) > preferred)
+    .sort((a, b) => major(a) - major(b) || String(a).localeCompare(String(b)))
+  return higher[0] ?? null
+}
+
+// 解析 JDK `release` 文件里的 JAVA_VERSION（如 JAVA_VERSION="25"），无匹配返回 0。
+export function parseJdkMajor(releaseText) {
+  const m = /JAVA_VERSION="(\d+)/.exec(String(releaseText || ''))
+  return m ? Number(m[1]) : 0
 }
 
 // 生成占位 ICO（单图 32×32 32bpp BGRA，含 AND 掩码全 0=不透明）。返回 Buffer。
@@ -177,10 +187,20 @@ function resolveJdkBin() {
       if (/^(jdk|temurin|msopenjdk|zulu)/i.test(n) && existsSync(path.join(bin, 'jlink.exe'))) found.push({ name: n, bin })
     }
   }
-  const pick = preferJdkDir(found.map((f) => f.name), Number(JAVA_VERSION))
+  const need = Number(JAVA_VERSION)
+  const pick = preferJdkDir(found.map((f) => f.name), need)
   if (pick) return found.find((f) => f.name === pick).bin
-  if (process.env.JAVA_HOME) return path.join(process.env.JAVA_HOME, 'bin')
-  throw new Error('未找到 JDK 21（含 jlink）：请安装 JDK 21 或设 TRAILMIND_JDK_HOME 指向其根目录')
+  // JAVA_HOME 兜底同样要求 >= 21：更旧的 JDK 打不出能跑本项目字节码的运行时。
+  if (process.env.JAVA_HOME) {
+    const home = process.env.JAVA_HOME
+    let major = 0
+    try {
+      major = parseJdkMajor(readFileSync(path.join(home, 'release'), 'utf8'))
+    } catch { /* 缺 release 文件时按不可用处理 */ }
+    if (major >= need) return path.join(home, 'bin')
+    throw new Error(`JAVA_HOME 指向 JDK ${major || '未知'}（${home}），本项目需 JDK ${need}+；请安装并设置 TRAILMIND_JDK_HOME`)
+  }
+  throw new Error(`未找到 JDK ${need}+（含 jlink）：请安装 JDK ${need} 或更高版本，或用 TRAILMIND_JDK_HOME 指向其根目录`)
 }
 
 function ensureIcon() {
@@ -188,6 +208,13 @@ function ensureIcon() {
   mkdirSync(path.dirname(ICON), { recursive: true })
   writeFileSync(ICON, buildPlaceholderIco())
   console.log(`[package-backend] 已生成占位图标 ${path.relative(ROOT, ICON)}（可替换为自定义 ico 后重跑）`)
+}
+
+// 旧的构建产物（jre/app-image/input）先改名挪到 target/.stale-*，由 mvn clean 统一回收。
+// 不在脚本里递归删除上千个文件：既避免误删风险，也让 package-backend 可重复执行（重命名是 O(1)）。
+function rotateIfExists(p) {
+  if (!existsSync(p)) return
+  renameSync(p, path.join(TARGET, `.stale-${Date.now()}-${path.basename(p)}`))
 }
 
 function main() {
@@ -203,36 +230,38 @@ function main() {
   const jarTool = path.join(bin, 'jar.exe')
   console.log(`[package-backend] 使用 JDK：${path.dirname(bin)}`)
 
-  // 1) 解压 fat jar 的 BOOT-INF（classes + lib）+ MANIFEST，供 jdeps 分析（fat jar 嵌套 lib jdeps 不自动展开）
-  if (existsSync(EXPLODED)) rmSync(EXPLODED, { recursive: true, force: true })
-  mkdirSync(EXPLODED, { recursive: true })
-  run(jarTool, ['xf', JAR, 'BOOT-INF/classes', 'BOOT-INF/lib', 'META-INF/MANIFEST.MF'], { cwd: EXPLODED })
+  // 1) 解压 fat jar 的 BOOT-INF（classes + lib）+ MANIFEST，供 jdeps 分析（fat jar 嵌套 lib jdeps 不自动展开）。
+  // 解压目录按 jar 的 mtime 命名：换 jar 就是新目录，天然无 stale 文件；旧目录由 mvn clean 统一回收，
+  // 因此不需要「对上百个文件做递归删除」这种危险动作（构建中间产物 ≠ 用户数据）。
+  const exploded = path.join(TARGET, `exploded-${Math.round(statSync(JAR).mtimeMs)}`)
+  mkdirSync(exploded, { recursive: true })
+  run(jarTool, ['xf', JAR, 'BOOT-INF/classes', 'BOOT-INF/lib', 'META-INF/MANIFEST.MF'], { cwd: exploded })
 
   // 2) 读 Main-Class（Spring Boot 各版本 loader 类名不同，从 MANIFEST 读取最稳）
-  const manifestText = readFileSync(path.join(EXPLODED, 'META-INF', 'MANIFEST.MF'), 'utf8')
+  const manifestText = readFileSync(path.join(exploded, 'META-INF', 'MANIFEST.MF'), 'utf8')
   const mainClass = readMainClass(manifestText)
   console.log(`[package-backend] Main-Class = ${mainClass}`)
 
   // 3) jdeps 分析所需 JDK 模块（递归跟随 classpath 依赖）
-  const libDir = path.join(EXPLODED, 'BOOT-INF', 'lib')
+  const libDir = path.join(exploded, 'BOOT-INF', 'lib')
   const classPath = readdirSync(libDir).filter((f) => f.endsWith('.jar')).map((f) => path.join(libDir, f)).join(path.delimiter)
   const depsFile = path.join(TARGET, 'jdeps-modules.txt')
   const depsOut = capture(jdeps, [
     '--ignore-missing-deps', '--print-module-deps', '--multi-release', JAVA_VERSION, '--recursive',
-    '--class-path', classPath, path.join(EXPLODED, 'BOOT-INF', 'classes'),
+    '--class-path', classPath, path.join(exploded, 'BOOT-INF', 'classes'),
   ], depsFile)
   const modules = mergeModules(parseModuleDeps(depsOut), EXTRA_MODULES)
   console.log(`[package-backend] jlink 模块（${modules.length}）：${modules.join(',')}`)
 
   // 4) jlink 生成最小 JRE
-  if (existsSync(JRE)) rmSync(JRE, { recursive: true, force: true })
+  rotateIfExists(JRE)
   run(jlink, buildJlinkArgs({ output: JRE, modules }))
 
   // 5) jpackage 出 app-image（input 目录只放主 jar，避免把 target 下 jre/exploded 一并打包）
-  if (existsSync(JPACKAGE_INPUT)) rmSync(JPACKAGE_INPUT, { recursive: true, force: true })
+  rotateIfExists(JPACKAGE_INPUT)
   mkdirSync(JPACKAGE_INPUT, { recursive: true })
   copyFileSync(JAR, path.join(JPACKAGE_INPUT, MAIN_JAR))
-  if (existsSync(APP_IMAGE)) rmSync(APP_IMAGE, { recursive: true, force: true })
+  rotateIfExists(APP_IMAGE)
   ensureIcon()
   run(jpackage, buildJpackageArgs({
     dest: TARGET,
@@ -245,8 +274,12 @@ function main() {
     javaOptions: '-Dserver.port=17860',
   }))
 
-  // 清理解压产物
-  if (existsSync(EXPLODED)) rmSync(EXPLODED, { recursive: true, force: true })
+  // jpackage 把启动 exe 标记为只读（Windows DeleteFile 会拒绝只读文件）——
+  // 不清除的话，下一次 `npm run package` 的 `mvn clean` 会在删除 target/trailmind-backend/trailmind-backend.exe 时失败，
+  // 表现为「第二次打包必挂、只能手工删 target」。2026-11 修复。
+  try { chmodSync(path.join(APP_IMAGE, `${APP_NAME}.exe`), 0o644) } catch { /* 非关键：失败只影响后续 clean */ }
+
+  // 解压中间产物（exploded-<mtime>）保留：由 mvn clean 回收，避免递归删除上百文件（见步骤 1 注释）
   console.log(`\n[package-backend] 完成：app-image 位于 ${APP_IMAGE}（bundled JRE，用户无需预装 Java）`)
 }
 

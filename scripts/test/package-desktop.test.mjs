@@ -17,6 +17,7 @@ import {
   resolveMySQLCacheDir,
   isMySQLReady,
   locateExtractedMySQL,
+  resolveTarExe,
   resolveShellIcon,
   resolveShellBuildDir,
   resolveShellExe,
@@ -93,4 +94,14 @@ test('buildReleaseLayout：壳 exe + 后端 app-image + mysql 平铺到 release/
     { from: 'D:\\backend', to: 'trailmind-backend', isDir: true },
     { from: 'D:\\mysql', to: 'mysql', isDir: true },
   ])
+})
+
+test('resolveTarExe：优先 Windows 自带 bsdtar（避免 Git Bash 的 GNU tar 把盘符当远程主机）', () => {
+  assert.strictEqual(
+    resolveTarExe('C:////Windows', (p) => p === path.join('C:////Windows', 'System32', 'tar.exe')),
+    path.join('C:////Windows', 'System32', 'tar.exe'),
+  )
+  // System32 缺失时回退 PATH 里的 tar.exe
+  assert.strictEqual(resolveTarExe('C:////Windows', () => false), 'tar.exe')
+  assert.strictEqual(resolveTarExe('', () => false), 'tar.exe')
 })

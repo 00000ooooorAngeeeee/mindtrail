@@ -1,70 +1,216 @@
-/* 主题变量（M4 任务四，03 §6「浅色/深色两套，默认跟随系统（MVP 提供手动切换）」）。
-   浅色为默认；<html data-theme="dark"> 下切换深色变量（由 features/settings/theme.ts 写入）。 */
+/* 主题变量（界面原型 02「办公静音版」严格实装，docs/prototypes/2026-11-22-ui/index.html）：
+   暖纸浅色 / 中性石墨黑暗色，低饱和橄榄绿主色；全站不使用 animation / transition。
+   浅色为默认；<html data-theme="dark"> 下切换深色变量（由 features/settings/theme.ts 写入）。
+   前任 token 的别名（--brand/--text/--muted/--border/--card 等）保留，供旧组件渐进迁移。 */
 
 :root {
   color-scheme: light;
-  --brand: #4f6bff;
-  --brand-bg: #eef1ff;
-  --text: #1f2430;
-  --text-secondary: #4b5563;
-  --muted: #8a90a0;
-  --muted-weak: #9aa1ad;
-  --bg: #f5f6f8;
-  --card: #ffffff;
-  --card-soft: #fafbfd;
-  --chip-bg: #f1f5f9;
-  --code-bg: #f8fafc;
-  --code-border: #e2e8f0;
-  --border: #d9dbe2;
-  --border-strong: #c9cdd6;
-  --border-faint: #eceef3;
-  --danger: #d64545;
-  --danger-bg: #fdecec;
-  --info-bg: #f0f9ff;
-  --info-border: #bae6fd;
-  --mark-bg: #fff3bf;
-  --overlay: rgba(15, 18, 26, 0.45);
-  --edge: #8b93a7;
-  /* 浮岛投影（v1.2 P2 悬浮岛式壳层）：柔和低投影，浅色克制 */
-  --shadow: 0 2px 10px rgba(15, 18, 26, 0.06), 0 1px 2px rgba(15, 18, 26, 0.04);
+  /* 原型 §4 原始 token */
+  --bg: #f1efe9;
+  --paper: #faf8f3;
+  --surface: #ffffff;
+  --surface-2: #f4f1ea;
+  --ink: #2c2d29;
+  --ink-2: #5e6057;
+  --ink-3: #7a7c71;
+  --line: #e4e0d6;
+  --line-strong: #d3cec1;
+  --accent: #6d7a56;
+  --accent-hover: #5d6949;
+  --accent-soft: #edf1e4;
+  --accent-text: #55613f;
+  --blue: #5e7184;
+  --blue-soft: #e9eef3;
+  --clay: #9a5b4c;
+  --type-goal: #7c8b6e;
+  --type-decision: #6d7a56;
+  --type-error: #9a5b4c;
+  --type-artifact: #5e7184;
+  --type-review: #8c8d83;
+  /* 产品 11 类条目的扩展类型色（低饱和，与 5 类原型色同一色系） */
+  --type-context: #6b7d8e;
+  --type-prompt: #8a7f6b;
+  --type-action: #7c8b6e;
+  --type-test: #5f8478;
+  --type-next: #8c7a5b;
+  --type-note: #8c8d83;
+  --hover: rgba(44, 45, 41, 0.045);
+  --hover-soft: rgba(44, 45, 41, 0.035);
+  --dot: rgba(44, 45, 41, 0.09);
+  --shadow: 0 1px 2px rgba(40, 40, 35, 0.05), 0 6px 16px rgba(40, 40, 35, 0.04);
+  --r-panel: 8px;
+  --r-control: 6px;
+  --sans: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  --mono: 'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Menlo', monospace;
+  --serif: Georgia, 'Songti SC', 'Noto Serif SC', serif;
+
+  /* 旧 token 别名（兼容存量组件，新代码请直接用原型 token） */
+  --brand: var(--accent);
+  --brand-hover: var(--accent-hover);
+  --brand-bg: var(--accent-soft);
+  --on-accent: #ffffff;
+  --on-accent-muted: rgba(255, 255, 255, 0.75);
+  --text: var(--ink);
+  --text-secondary: var(--ink-2);
+  --muted: var(--ink-3);
+  --muted-weak: #9a9c92;
+  --card: var(--surface);
+  --card-soft: #fbf9f4;
+  --chip-bg: var(--surface-2);
+  --code-bg: var(--surface-2);
+  --code-border: var(--line);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+  --border-faint: #ece9e0;
+  --danger: var(--clay);
+  --danger-bg: #f6eae6;
+  --info-bg: var(--blue-soft);
+  --info-border: #c9d5df;
+  --mark-bg: var(--accent-soft);
+  --overlay: rgba(30, 32, 28, 0.28);
+  --edge: #c9c5ba;
   /* 节点为内容色板（浅底深字，05 §4 style.color），深浅主题下均保持便签效果 */
-  --node-text: #1f2430;
+  --node-text: #2c2d29;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --brand: #6d86ff;
-  --brand-bg: #2a3152;
-  --text: #e8eaf1;
-  --text-secondary: #b4bccd;
-  --muted: #8a93a6;
-  --muted-weak: #6b7385;
-  --bg: #15171d;
-  --card: #1f232c;
-  --card-soft: #232832;
-  --chip-bg: #2a303c;
-  --code-bg: #181c23;
-  --code-border: #2c3340;
-  --border: #343a48;
-  --border-strong: #454d5f;
-  --border-faint: #282e39;
-  --danger: #e57373;
-  --danger-bg: #3a2326;
-  --info-bg: #1d2a35;
-  --info-border: #2e4a5c;
-  --mark-bg: #5a4b1a;
-  --overlay: rgba(0, 0, 0, 0.6);
-  --edge: #4a5162;
-  --shadow: 0 2px 10px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+  --bg: #101113;
+  --paper: #16181a;
+  --surface: #1e2023;
+  --surface-2: #191b1e;
+  --ink: #e9e9e6;
+  --ink-2: #b2b4b6;
+  --ink-3: #85888c;
+  --line: #2b2d30;
+  --line-strong: #3b3e42;
+  --accent: #9ba78e;
+  --accent-hover: #aab69c;
+  --accent-soft: #24262a;
+  --accent-text: #b6c1a7;
+  --blue: #8fa3b7;
+  --blue-soft: #242a31;
+  --clay: #c08a78;
+  --type-goal: #9caa8e;
+  --type-decision: #9ba78e;
+  --type-error: #c08a78;
+  --type-artifact: #8fa3b7;
+  --type-review: #8a8d90;
+  --type-context: #93a6b8;
+  --type-prompt: #b3a68e;
+  --type-action: #9caa8e;
+  --type-test: #8fb8ad;
+  --type-next: #b8a682;
+  --type-note: #8a8d90;
+  --hover: rgba(255, 255, 255, 0.055);
+  --hover-soft: rgba(255, 255, 255, 0.04);
+  --dot: rgba(233, 233, 230, 0.075);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.22);
+
+  /* 旧 token 别名（深色） */
+  --brand: var(--accent);
+  --brand-hover: var(--accent-hover);
+  --brand-bg: var(--accent-soft);
+  --on-accent: #17181b;
+  --on-accent-muted: rgba(23, 24, 27, 0.72);
+  --text: var(--ink);
+  --text-secondary: var(--ink-2);
+  --muted: var(--ink-3);
+  --muted-weak: #6e7175;
+  --card: var(--surface);
+  --card-soft: #222528;
+  --chip-bg: #222528;
+  --code-bg: var(--surface-2);
+  --code-border: var(--line);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+  --border-faint: #24262a;
+  --danger: var(--clay);
+  --danger-bg: #2a2422;
+  --info-bg: var(--blue-soft);
+  --info-border: #33414d;
+  --overlay: rgba(0, 0, 0, 0.55);
+  --edge: #4a4d52;
+  /* 便签节点浅底深字不变 */
+  --node-text: #2c2d29;
+}
+
+/* 深色特例（原型内联规则）：选中行/标签、主按钮、折叠轨道加号 */
+:root[data-theme='dark'] {
+  --selected-row-bg: #34373b;
+  --selected-row-hover: #3c4044;
+  --primary-bg: #e6e7e4;
+  --primary-bg-hover: #f1f2ef;
+  --primary-ink: #17181b;
 }
 
 * {
   box-sizing: border-box;
 }
 
-body {
+html,
+body,
+#root {
+  height: 100%;
   margin: 0;
-  font-family: 'Segoe UI', '微软雅黑', system-ui, sans-serif;
-  color: var(--text);
-  background: var(--bg);
 }
+
+body {
+  font-family: var(--sans);
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--bg);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 细滚动条（办公风格：不抢视觉） */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-3);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 原型要求：全站无动效（验收会 grep animation / transition） */

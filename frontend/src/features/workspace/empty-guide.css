@@ -1,93 +1,105 @@
-/* 新工作区空态引导（03 §7.1，M4 任务五）：居中卡片 + 双入口 + 30 秒快速上手 */
+/* 新工作区空态引导（03 §7.1，M4 任务五 + 界面原型 02 工作台语言）：
+   居中白卡片 + 双入口 + 30 秒快速上手；细边框 / 6px 控件圆角 / accent 主按钮。
+   注意：全站无 animation / transition（原型验收会 grep）。 */
 
 .empty-guide {
   display: flex;
   justify-content: center;
-  padding: 32px 8px;
+  padding: 28px 8px;
 }
 
 .empty-guide-card {
   max-width: 460px;
   width: 100%;
-  background: var(--card-soft);
-  border: 1px dashed var(--border-strong);
-  border-radius: 12px;
-  padding: 24px 28px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow);
+  padding: 24px 28px 22px;
   text-align: center;
 }
 
 .empty-guide-title {
   margin: 0 0 8px;
   font-size: 18px;
-  color: var(--text);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
 }
 
 .empty-guide-sub {
   margin: 0 0 16px;
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.6;
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.7;
 }
 
 .empty-guide-actions {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   justify-content: center;
   margin-bottom: 20px;
 }
 
 .empty-guide-btn {
-  padding: 10px 18px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--text);
-  font-size: 14px;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
-  transition: border-color 150ms ease-out, background 150ms ease-out;
+  white-space: nowrap;
 }
 
 .empty-guide-btn:hover {
-  border-color: var(--brand);
-  background: var(--brand-bg);
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 .empty-guide-btn.primary {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .empty-guide-btn.primary:hover {
-  opacity: 0.92;
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 .empty-guide-steps {
   text-align: left;
-  border-top: 1px solid var(--border-faint);
+  border-top: 1px solid var(--line);
   padding-top: 14px;
 }
 
 .empty-guide-steps-title {
   margin: 0 0 8px;
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 11px;
   font-weight: 600;
+  color: var(--ink-2);
 }
 
 .empty-guide-steps ol {
   margin: 0;
   padding-left: 18px;
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 11.5px;
+  color: var(--ink-2);
   line-height: 1.9;
 }
 
 .empty-guide-steps kbd {
-  font-family: 'Cascadia Code', Consolas, monospace;
-  font-size: 11px;
-  background: var(--code-bg);
-  border: 1px solid var(--code-border);
+  font-family: var(--mono);
+  font-size: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  padding: 0 4px;
+  padding: 1px 5px;
+  color: var(--ink-2);
 }

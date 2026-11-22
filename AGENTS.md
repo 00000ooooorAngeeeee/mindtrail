@@ -8,7 +8,7 @@
 
 ## 技术栈（一句话）
 
-- 壳：**Wails（Go + WebView2）**——自包含打包态桌面端 `desktop/wails/`（自行初始化/拉起便携 MySQL 与后端 app-image，开 WebView2 窗口）；2026-08-24 起 Electron 壳已退役
+- 壳：**Wails（Go + WebView2）**——自包含打包态桌面端 `desktop/wails/`（自行初始化/拉起便携 MySQL 与后端 app-image，开 **frameless 1440×900** WebView2 窗口；窗口加载 `http://wails.localhost/`，由壳内 AssetServer 同源反代 127.0.0.1:17860 并注入 `/wails/runtime.js` 供自绘窗口按钮使用）；2026-08-24 起 Electron 壳已退役
 - 前端：React 18 + TypeScript + Vite + Zustand + React Flow（画布）+ CodeMirror 6（Markdown）
 - 后端：Java 21 + Spring Boot 3 + MyBatis-Plus + JGit，REST API 监听 127.0.0.1:17860
 - 数据库：MySQL 8.x（库名 `trailmind`），schema 见 docs/05，幂等建表
@@ -27,13 +27,14 @@
 
 - `npm run dev`：开发态联调（后端 `mvn spring-boot:run` + vite dev server → http://localhost:5173）
 - `npm run dev:shell`：改完前端想在**壳里**看效果（build 前端 → 同步后端 static → 起壳，避免跑 stale 产物）
-- `npm run launch`：一键拉起桌面端（Wails 壳自拉便携 MySQL + 后端 app-image，同源加载 17860；项目根「启动 TrailMind」快捷方式即调用它）
+- `npm run launch`：一键拉起桌面端（Wails 壳自拉便携 MySQL + 后端 app-image，窗口经 wails.localhost 同源反代加载；项目根「启动 TrailMind」快捷方式即调用它）
 - `npm run package`：**完整自包含打包**（前端 → 后端 app-image → 便携 MySQL → 壳 → `release/`；无需预装 Java/MySQL）
 - `npm run package:installer`：**出 NSIS 安装包**（`release/TrailMind-Setup-<版本>.exe`，双击安装即用；需先装 NSIS 3.x）
 - `npm run package:backend`：只打后端 app-image（bundled JRE）
 - `node scripts/e2e-packaged.mjs` / `node scripts/e2e-shell.mjs`：**打包产物验收**（前者验初始化→建表→ngram→搜索→无残留，后者验壳编排与强杀孤儿清理）
-- `cd desktop/wails && go test ./...`：壳编排单测（含强杀孤儿清理）
-- `npm run test:scripts`：脚本纯函数单测（受限沙箱下改用逐文件 `node <file>` 直跑）
+- `npm run verify:ui`：**界面一致性验收**（同一 headless Chrome 渲染原型 index.html 与发行产品，逐项比对 50 项壳层几何/字体/token/选中色/无动画，输出浅深两态截图；需后端在 17860 或 `--base=` 指定 Vite）
+- `cd desktop/wails && go test ./...`：壳单测（编排 + 强杀孤儿清理 + 同源反代 20 子测试）
+- `npm run test:scripts`：脚本纯函数单测（`node --test scripts/test/*.test.mjs`；受限沙箱下逐文件 `node <file>` 直跑）
 - `scripts/verify`：里程碑验收冒烟
 
 ## 当前进度
@@ -90,16 +91,21 @@
 
 - [x] 缺陷修复三：切图往返随机「进入导图无法自动适应」（用户反馈，07 §25）——已完成：根因为 §19 修复二门控只校验「store 全部节点已测量」不校验节点归属，切图时 MindMapEditor 不重挂载（RF store 持久）、store 的 content 在 fetch 返回前不清空，fitView 用上一图边界算缩放且 doneKey 记到新图 key（Electron 实机 CDP + [fitdbg] 埋点反解证实：切回 26 节点图时 fit 用 4 节点旧边界、zoom 1.325、包围盒 y1=2426 溢出）；修复双保险——`fitCheck.ts` 纯函数 `nodesReadyForFit`（数量相等 + id 属本图 + 宽高已测量）门控 fitView + `useMindmapStore.load` 开头清空旧 content 消除陈旧窗口；前端 281 → 287 单测、tsc 通过、Electron CDP 往返压测 19 轮 0 失败、npm run build BUILD SUCCESS；过程记录见产品工作区「TrailMind 开发」
 
-- [x] 自包含打包：壳与打包脚本改绑便携 MySQL（07 §26）——S1+S2+S5 已完成：原 Phase 0–4 已实现但端到端被「**MariaDB 不支持 MySQL `WITH PARSER ngram`**」阻塞（schema.sql/搜索建表即失败）。决策改捆绑**便携 MySQL 8.4 LTS**（用户三问确认：MySQL / NSIS 安装包 / 本期删 Electron），零搜索改动保留 ngram 与 N3 性能契约；`orchestrator.go` → `mysql.go`（`mysqld --initialize-insecure --basedir` + `--mysqlx=OFF` + `mysqladmin ping` 就绪判定，20 → **23 条 Go 单测**）、`mariadb-process.js` → `mysql-process.js`（22 条）、`package-desktop.mjs` 三级就位回退（12 条）；**新增强杀孤儿清理**（运行态文件 `%APPDATA%\TrailMind\run.json`，下次启动按「先后端后库」清理，修 M0/M2「强杀重启无残留」）；新增打包产物验收脚本 `scripts/e2e-packaged.mjs`（**S2 E2E ALL PASS 10/10**：初始化→建 9 表→**ngram 建索引**→search_text 维护→中文全文搜索命中→退出无残留）与 `scripts/e2e-shell.mjs`（**S2b SHELL ALL PASS 5/5**：壳自初始化+拉库+拉后端，强杀后重启清理孤儿并自行就绪，Electron 删除后复跑仍 ALL PASS）。**S5 已落地**：Electron 壳（`desktop/main|preload|test|package.json|electron-builder.yml` + `node_modules` 629MB）删除；`npm run launch` 改起壳、新增 `npm run dev:shell`、`npm run package` 改自包含打包、新增 `npm run package:installer`（NSIS）；`scripts/lib/shell-launcher.mjs`（壳启动器 + WebView2 `--remote-debugging-port` 开 CDP，15 条单测）与 `scripts/lib/proc.mjs`（killProcessTree 等，5 条单测）；`verify-m2-gui`/`perf-regression`/`verify-m4-acceptance` 三脚本已迁到壳 + CDP 并保持纯函数单测全绿。新增 `scripts/package-installer.mjs`（自生成 .nsi 解决「Wails 内置 NSIS 模板只带壳 exe」问题，14 条单测；实跑已生成脚本并正确报「缺 NSIS + 下载指引」）。回归：后端 **266** + 前端 **287** + 脚本 **103** 单测全绿；过程记录 `docs/superpowers/sessions/2026-09-17-wails-packaging.md`。**剩余：S3 实机出安装包（需人工装 NSIS）、S4 图标换图与 N4 启动验收、GUI 脚本实机复跑（需全权限会话）**
+- [x] 自包含打包：壳与打包脚本改绑便携 MySQL（07 §26）——S1+S2+S5 已完成：原 Phase 0–4 已实现但端到端被「**MariaDB 不支持 MySQL `WITH PARSER ngram`**」阻塞（schema.sql/搜索建表即失败）。决策改捆绑**便携 MySQL 8.4 LTS**（用户三问确认：MySQL / NSIS 安装包 / 本期删 Electron），零搜索改动保留 ngram 与 N3 性能契约；`orchestrator.go` → `mysql.go`（`mysqld --initialize-insecure --basedir` + `--mysqlx=OFF` + `mysqladmin ping` 就绪判定，20 → **23 条 Go 单测**）、`mariadb-process.js` → `mysql-process.js`（22 条）、`package-desktop.mjs` 三级就位回退（12 条）；**新增强杀孤儿清理**（运行态文件 `%APPDATA%\TrailMind\run.json`，下次启动按「先后端后库」清理，修 M0/M2「强杀重启无残留」）；新增打包产物验收脚本 `scripts/e2e-packaged.mjs`（**S2 E2E ALL PASS 10/10**：初始化→建 9 表→**ngram 建索引**→search_text 维护→中文全文搜索命中→退出无残留）与 `scripts/e2e-shell.mjs`（**S2b SHELL ALL PASS 5/5**：壳自初始化+拉库+拉后端，强杀后重启清理孤儿并自行就绪，Electron 删除后复跑仍 ALL PASS）。**S5 已落地**：Electron 壳（`desktop/main|preload|test|package.json|electron-builder.yml` + `node_modules` 629MB）删除；`npm run launch` 改起壳、新增 `npm run dev:shell`、`npm run package` 改自包含打包、新增 `npm run package:installer`（NSIS）；`scripts/lib/shell-launcher.mjs`（壳启动器 + WebView2 `--remote-debugging-port` 开 CDP，15 条单测）与 `scripts/lib/proc.mjs`（killProcessTree 等，5 条单测）；`verify-m2-gui`/`perf-regression`/`verify-m4-acceptance` 三脚本已迁到壳 + CDP 并保持纯函数单测全绿。新增 `scripts/package-installer.mjs`（自生成 .nsi 解决「Wails 内置 NSIS 模板只带壳 exe」问题，14 条单测；实跑已生成脚本并正确报「缺 NSIS + 下载指引」）。回归：后端 **266** + 前端 **287** + 脚本 **105** 单测全绿；过程记录 `docs/superpowers/sessions/2026-09-17-wails-packaging.md`。**剩余：S3 实机出安装包（需人工装 NSIS）、S4 图标换图与 N4 启动验收、GUI 脚本实机复跑（需全权限会话）**
+
+- [x] 接手清理：封装残留净化与打包链路修复（07 §27）——已完成：删除 Electron 用户数据/旧日志、混合态 `release/`（700MB）、过期 MariaDB zip 与诊断脚本；修复四处真实缺陷——① `e2e-*` 脚本硬编码旧仓库 `E://DeepseekHarness` 全改仓库相对路径、② jpackage 只读 exe 导致 `mvn clean` 失败（第二次打包必挂）→ 打完 chmod、③ `preferJdkDir` 无 21 回退 17（Java 21 字节码打不出可运行 runtime）→ 只升不降 + `parseJdkMajor`、④ `dev:shell` 只重建 target 不同步 release（壳跑 stale 产物）→ 每次重建并同步；另修 Git Bash 下 `tar.exe` 把盘符当远程主机（改用 System32 bsdtar）与孤儿清理 pid 复用误杀（先核对映像名）。校验：后端 266 / 前端 287 / 脚本 105 / Go 25 全绿；`npm run package` 成功产出 `release/`（壳 + 便携 MySQL 8.4.6 + 后端 app-image）；`e2e-packaged` 10/10、`e2e-shell` 5/5；壳实机 13306→17860 health 200，WebView2 已加载页面。过程记录 `docs/superpowers/sessions/2026-11-22-cleanup.md`
+
+- [x] 界面原型 02 实装（办公静音版 UI，07 §28）——已完成：全局 token 重写（低饱和橄榄主色 / 暖纸浅色 / 中性石墨黑暗色、圆角 8·6、hover 与条目类型色变量、`--on-accent` 对比度保障）；壳层平铺（40px 顶栏：品牌 + 当前视图名 + 主题按钮 + 侧栏开关，取消悬浮岛圆角留白）；侧栏三段式（头部固定：标题 + 折叠 + 新建工作区；中部滚动分组，组间 16px > 行间 4px，分割线只分大块；底部固定：设置 / 搜索 / 后端版本）；当前工作区 / 导图 / 会话主色实底高亮；画布点阵背景 + token 化；tsc 通过、前端 **293** 测试（+6）。原型与说明 `docs/prototypes/2026-11-22-ui/`；偏差：产品无账户体系（底部入口为设置/搜索/版本），右侧检视栏与横向纸带为原型专属布局未实装。
+
+- [x] **界面原型 02 严格实装重做 + Wails frameless 同源反代封装（07 §29）**——已完成：§28 只换 token 被判「与操作前无异」，本轮按 `docs/prototypes/2026-11-22-ui/index.html` 严格重做壳层与主路径——40px 顶栏（品牌 + 居中标题 + 主题 + 自绘窗口三键）/ 60px 工作区头 / 248px 侧栏（折叠 56px 轨道，工作区 switcher + 导图/会话/标签/最近提交 + 新建/设置/搜索/版本）/ 画布列（40px 工具条 + 原型节点卡片 + 80px 纸张会话带）/ 300px 节点详情检视栏（关联提交/关联记录/标签/样式浮层/定位/解除挂接）/ 72px 全局快速记录条（类型菜单 + 写入本次会话 + 导图下挂接选中节点）；无 animation/transition；保留双模式、撤销重做、便签、框选、连线标签、联动、批量、导入导出、快捷键。**Wails 壳改 frameless 1440×900 + AssetServer 同源反代**（窗口 `wails.localhost`，注入 runtime.js 自绘窗口按钮，HTML no-store，后端不可达 502，`proxy_test.go` 20 子测试）。验收：前端 **307** 单测 + tsc、后端 **266**、Go 壳 **25+20**、脚本 **114**；新增 `npm run verify:ui`（原型 vs 打包产品 50 项对拍）→ **UI-PARITY ALL PASS（50/50）**；`npm run package` 自包含产物实机运行，Wails 窗口截图 + 最小化/最大化按钮实测生效（证明 runtime 注入成功）。过程记录 `docs/superpowers/sessions/2026-11-22-ui-parity-wails.md`。
 
 - _注：以下 P2 项**暂不实现**，列入待排期：AI 会话自动摘要（方案已定，[09 §3](docs/09-风险清单与开放问题.md)：自带 Key 外部 API 为主 + 规则模板兜底，本地大模型预留 provider 接口）、每周复盘报告、会话模板、工作区模板、主题定制（基础 light/dark/system 主题已随 M4 任务四落地，此项指进阶自定义）。_
 
-下一任务：**自包含 Wails 打包收尾（07 §26）** —— S1（改绑便携 MySQL 8.4，解除 ngram 阻塞）、S2（端到端实证：打包产物 10/10、壳编排 5/5）、S5（Electron 壳退役 + GUI 脚本迁 WebView2 CDP + NSIS 安装包脚本）均已完成。**剩余三步（都卡在环境/人工前置）**：
-1. **S3 实机出安装包**：先装 NSIS 3.x，再 `npm run package:installer` → `release/TrailMind-Setup-0.0.1.exe`（脚本已就绪：自动校验 release 布局、生成 .nsi、递归打包壳+便携库+后端、快捷方式、卸载保留用户数据）；
-2. **S4 图标换图与 N4 验收**：换 `branding/icon.ico` → 重打包（壳 exe / 后端 exe / 安装包三处同步）+ 补 07 §3 M0 唯一未勾项「双击安装后 ≤3s 可交互」；
-3. **GUI 脚本实机复跑**：`verify-m2-gui.mjs`（33 项）/`perf-regression.mjs`（N1–N4）/`verify-m4-acceptance.mjs` 已迁到壳 + CDP，但需**全权限会话**才能拉起 WebView2（agent 受限沙箱拒绝命名管道）——这是本目标里唯一尚未实机验证的环节。
-4. **前置文件需人工提供**（agent 会话无外网）：MySQL 8.4 便携 zip 放 `desktop/vendor/`、NSIS 安装包；
-5. **dogfooding 待补录**：过程记录暂存 `docs/superpowers/sessions/2026-09-17-wails-packaging.md`，需按 06 格式写入产品工作区「TrailMind 开发」。
+下一任务：**收尾与增强（07 §26/§29 均已完成主体）** —— 自包含 Wails 打包（S1/S2/S5）、接手清理（§27）、界面原型 02 严格实装（§29）均已完成并实证（UI-PARITY 50/50、Wails 壳 frameless 窗口实机截图 + 窗口三键生效）。**剩余项（多为环境/人工前置）**：
+1. **S3 NSIS 安装包**：先装 NSIS 3.x 并把 `makensis` 加 PATH，再 `npm run package:installer` → `release/TrailMind-Setup-0.0.1.exe`（脚本已就绪）；
+2. **S4 图标与 N4 验收**：换 `branding/icon.ico` → 重打包（壳 exe / 后端 exe / 安装包三处同步）+ 补 07 §3 M0 唯一未勾项「双击安装后 ≤3s 可交互」；
+3. **GUI 脚本 CDP 恢复**：`verify-m2-gui.mjs`/`perf-regression.mjs`/`verify-m4-acceptance.mjs` 依赖 WebView2 远程调试，但 Wails v2.14 的 go-webview2 会清空 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（§29 实测），需 fork go-webview2 或自建调试通道；当前替代验收为 `npm run verify:ui` + Win32 窗口截图/按钮实测；
+4. **dogfooding 补录**：`docs/superpowers/sessions/2026-09-17-wails-packaging.md` 与 `2026-11-22-ui-parity-wails.md` 需按 06 格式写入产品工作区「TrailMind 开发」（可用产品本身记录）。
 
 **其余仍为暂缓项**：AI 会话自动摘要（方案见 09 §3）、每周复盘报告、会话/工作区模板、主题定制（基础 light/dark/system 已随 M4 任务四落地，此项指进阶自定义）；条件项：节点表化改造（搜索/引用成瓶颈时，05 §6）。见 09 §3 与 07 §8 Backlog P2 行。
 

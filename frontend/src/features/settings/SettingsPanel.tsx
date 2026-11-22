@@ -21,8 +21,13 @@ import './settings.css'
  * 数据库连接为只读展示（密码只显示「已配置/未配置」）；主题三选一即时生效并落库；
  * 默认仓库路径为全局回退值（新建会话仓库回退链：会话 → 工作区 → 全局默认），后端校验 .git 目录；
  * 数据备份导出全部数据为 JSON 压缩包（M4 任务六，PRD E5）；数据恢复从导出的 zip 全量替换当前数据（v1.2 P2，PRD E5「导入恢复」）。
+ * 视觉为界面原型 02 的工作台语言：白卡片 + 1px 细线 + 11px 分组标题 + 6px 控件圆角 + .seg 风格主题选择。
+ * 页内不再渲染返回按钮/大标题：60px 工作区头（App 的 WorkspaceHeader）已提供「← 返回工作区」与「设置」标题。
  */
-export function SettingsPanel({ onBack }: { onBack: () => void }) {
+export function SettingsPanel(_props: {
+  /** 兼容旧调用（返回动作已上移到 60px 工作区头，本组件不再渲染返回按钮）。 */
+  onBack?: () => void
+}) {
   const { settings, loading, saving, error, load, setTheme, setDefaultRepoPath } = useSettingsStore()
   const [repoDraft, setRepoDraft] = useState('')
   const [backingUp, setBackingUp] = useState(false)
@@ -125,158 +130,171 @@ export function SettingsPanel({ onBack }: { onBack: () => void }) {
 
   return (
     <section className="settings-panel">
-      <button onClick={onBack}>← 返回</button>
-      <h2>设置</h2>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
 
-      <h3>数据库连接</h3>
-      {loading && !settings ? (
-        <p className="muted">加载中…</p>
-      ) : (
-        <dl className="settings-db">
-          <div className="settings-db-row">
-            <dt>主机</dt>
-            <dd>{db?.host || '—'}</dd>
-          </div>
-          <div className="settings-db-row">
-            <dt>端口</dt>
-            <dd>{db?.port || '—'}</dd>
-          </div>
-          <div className="settings-db-row">
-            <dt>数据库</dt>
-            <dd>{db?.database || '—'}</dd>
-          </div>
-          <div className="settings-db-row">
-            <dt>用户名</dt>
-            <dd>{db?.username || '—'}</dd>
-          </div>
-          <div className="settings-db-row">
-            <dt>密码</dt>
-            <dd>{db?.passwordConfigured ? '已配置（安全起见不展示）' : '未配置'}</dd>
-          </div>
-        </dl>
-      )}
+      <div className="settings-cards">
+        <section className="settings-card">
+          <h3>数据库连接</h3>
+          {loading && !settings ? (
+            <p className="muted">加载中…</p>
+          ) : (
+            <dl className="settings-db">
+              <div className="settings-db-row">
+                <dt>主机</dt>
+                <dd>{db?.host || '—'}</dd>
+              </div>
+              <div className="settings-db-row">
+                <dt>端口</dt>
+                <dd>{db?.port || '—'}</dd>
+              </div>
+              <div className="settings-db-row">
+                <dt>数据库</dt>
+                <dd>{db?.database || '—'}</dd>
+              </div>
+              <div className="settings-db-row">
+                <dt>用户名</dt>
+                <dd>{db?.username || '—'}</dd>
+              </div>
+              <div className="settings-db-row">
+                <dt>密码</dt>
+                <dd>{db?.passwordConfigured ? '已配置（安全起见不展示）' : '未配置'}</dd>
+              </div>
+            </dl>
+          )}
+        </section>
 
-      <h3>外观</h3>
-      <div className="settings-theme" role="radiogroup" aria-label="主题">
-        {THEME_MODES.map((m) => (
-          <label key={m} className={`settings-theme-option${settings?.theme === m ? ' active' : ''}`}>
+        <section className="settings-card">
+          <h3>外观</h3>
+          <div className="settings-theme" role="radiogroup" aria-label="主题">
+            {THEME_MODES.map((m) => (
+              <label key={m} className={`settings-theme-option${settings?.theme === m ? ' active' : ''}`}>
+                <input
+                  type="radio"
+                  name="theme"
+                  value={m}
+                  checked={settings?.theme === m}
+                  onChange={() => void setTheme(m)}
+                  disabled={saving}
+                />
+                {THEME_LABELS[m]}
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section className="settings-card">
+          <h3>默认仓库路径</h3>
+          <p className="muted">新建会话未指定仓库时按「会话 → 工作区 → 全局默认」回退继承该路径。</p>
+          <div className="settings-repo">
             <input
-              type="radio"
-              name="theme"
-              value={m}
-              checked={settings?.theme === m}
-              onChange={() => void setTheme(m)}
-              disabled={saving}
+              value={repoDraft}
+              onChange={(e) => setRepoDraft(e.target.value)}
+              placeholder="如 D:/projects/my-repo（须为含 .git 的仓库目录）"
+              aria-label="默认仓库路径"
             />
-            {THEME_LABELS[m]}
-          </label>
-        ))}
-      </div>
-
-      <h3>默认仓库路径</h3>
-      <p className="muted">新建会话未指定仓库时按「会话 → 工作区 → 全局默认」回退继承该路径。</p>
-      <div className="settings-repo">
-        <input
-          value={repoDraft}
-          onChange={(e) => setRepoDraft(e.target.value)}
-          placeholder="如 D:/projects/my-repo（须为含 .git 的仓库目录）"
-          aria-label="默认仓库路径"
-        />
-        <button onClick={() => void saveRepo()} disabled={saving || repoDraft.trim() === (settings?.defaultRepoPath ?? '')}>
-          保存
-        </button>
-        <button
-          onClick={() => void clearRepo()}
-          disabled={saving || !settings?.defaultRepoPath}
-        >
-          清除
-        </button>
-      </div>
-
-      <h3>数据备份</h3>
-      <p className="muted">
-        导出全部数据（工作区/导图/会话/条目/标签/绑定/设置）为 JSON 压缩包，用于留存与迁移。
-      </p>
-      {backupError && (
-        <p className="error" role="alert">
-          {backupError}
-        </p>
-      )}
-      <div className="settings-backup">
-        <button onClick={() => void handleBackup()} disabled={backingUp}>
-          {backingUp ? '导出中…' : '导出全量备份'}
-        </button>
-      </div>
-
-      <h3>数据恢复</h3>
-      <p className="muted">
-        从导出的 zip 备份恢复全部数据。⚠ 将清除并替换当前全部数据，不可撤销，恢复前请先导出当前备份。
-      </p>
-      {restoreResult && <p className="ok">{restoreResult}</p>}
-      {restoreError && (
-        <p className="error" role="alert">
-          {restoreError}
-        </p>
-      )}
-      <div className="settings-restore">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept={BACKUP_ACCEPT}
-          onChange={(e) => void handleRestore(e)}
-          hidden
-        />
-        <button onClick={() => fileInputRef.current?.click()} disabled={restoring}>
-          {restoring ? '恢复中…' : '导入备份恢复'}
-        </button>
-        {restoreResult && <button onClick={() => window.location.reload()}>刷新页面</button>}
-      </div>
-
-      <h3>快捷键</h3>
-      <p className="muted">
-        自定义 03 §5 快捷键：点击「修改」后按下新键位（可含 Ctrl/Shift/Alt 组合），冲突时拒绝；Enter 与 Ctrl+W 暂不纳入。
-      </p>
-      {captureError && (
-        <p className="error" role="alert">
-          {captureError}
-        </p>
-      )}
-      <ul className="settings-keymap">
-        {KEYMAP_ACTIONS.map((a) => (
-          <li key={a.id} className="keymap-row">
-            <span className="keymap-label">
-              {a.label}
-              <small className="muted"> · {a.scope}</small>
-            </span>
-            <kbd className="keymap-combo">
-              {capturing === a.id ? '按下新键位…（Esc 取消）' : formatCombo(keymap[a.id])}
-            </kbd>
             <button
-              onClick={() => {
-                setCapturing(a.id)
-                setCaptureError(null)
-              }}
-              disabled={saving}
+              className="primary"
+              onClick={() => void saveRepo()}
+              disabled={saving || repoDraft.trim() === (settings?.defaultRepoPath ?? '')}
             >
-              修改
+              保存
             </button>
-            {!sameCombo(keymap[a.id], DEFAULT_KEYMAP[a.id]) && (
-              <button onClick={() => void setCombo(a.id, DEFAULT_KEYMAP[a.id])} disabled={saving}>
-                默认
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      <div className="settings-keymap-actions">
-        <button onClick={() => void resetAll()} disabled={saving}>
-          全部恢复默认
-        </button>
+            <button onClick={() => void clearRepo()} disabled={saving || !settings?.defaultRepoPath}>
+              清除
+            </button>
+          </div>
+        </section>
+
+        <section className="settings-card">
+          <h3>数据备份</h3>
+          <p className="muted">
+            导出全部数据（工作区/导图/会话/条目/标签/绑定/设置）为 JSON 压缩包，用于留存与迁移。
+          </p>
+          {backupError && (
+            <p className="error" role="alert">
+              {backupError}
+            </p>
+          )}
+          <div className="settings-backup">
+            <button className="primary" onClick={() => void handleBackup()} disabled={backingUp}>
+              {backingUp ? '导出中…' : '导出全量备份'}
+            </button>
+          </div>
+        </section>
+
+        <section className="settings-card">
+          <h3>数据恢复</h3>
+          <p className="muted">
+            从导出的 zip 备份恢复全部数据。⚠ 将清除并替换当前全部数据，不可撤销，恢复前请先导出当前备份。
+          </p>
+          {restoreResult && <p className="ok">{restoreResult}</p>}
+          {restoreError && (
+            <p className="error" role="alert">
+              {restoreError}
+            </p>
+          )}
+          <div className="settings-restore">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={BACKUP_ACCEPT}
+              onChange={(e) => void handleRestore(e)}
+              hidden
+            />
+            <button onClick={() => fileInputRef.current?.click()} disabled={restoring}>
+              {restoring ? '恢复中…' : '导入备份恢复'}
+            </button>
+            {restoreResult && <button onClick={() => window.location.reload()}>刷新页面</button>}
+          </div>
+        </section>
+
+        <section className="settings-card">
+          <h3>快捷键</h3>
+          <p className="muted">
+            自定义 03 §5 快捷键：点击「修改」后按下新键位（可含 Ctrl/Shift/Alt 组合），冲突时拒绝；Enter 与 Ctrl+W 暂不纳入。
+          </p>
+          {captureError && (
+            <p className="error" role="alert">
+              {captureError}
+            </p>
+          )}
+          <ul className="settings-keymap">
+            {KEYMAP_ACTIONS.map((a) => (
+              <li key={a.id} className="keymap-row">
+                <span className="keymap-label">
+                  {a.label}
+                  <small className="muted"> · {a.scope}</small>
+                </span>
+                <kbd className="keymap-combo">
+                  {capturing === a.id ? '按下新键位…（Esc 取消）' : formatCombo(keymap[a.id])}
+                </kbd>
+                <button
+                  onClick={() => {
+                    setCapturing(a.id)
+                    setCaptureError(null)
+                  }}
+                  disabled={saving}
+                >
+                  修改
+                </button>
+                {!sameCombo(keymap[a.id], DEFAULT_KEYMAP[a.id]) && (
+                  <button onClick={() => void setCombo(a.id, DEFAULT_KEYMAP[a.id])} disabled={saving}>
+                    默认
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="settings-keymap-actions">
+            <button onClick={() => void resetAll()} disabled={saving}>
+              全部恢复默认
+            </button>
+          </div>
+        </section>
       </div>
     </section>
   )

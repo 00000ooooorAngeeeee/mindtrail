@@ -26,7 +26,8 @@ const DEBOUNCE_MS = 300
 
 /**
  * 全局搜索浮层（M4 任务一，PRD D1/D2 + 03 §5 Ctrl+K / §7.3 空态）：
- * 顶部输入框（自动聚焦，Esc 关闭）→ 类型 Tab（全部/导图/条目/会话，带计数）→ 分组结果列表；
+ * 视觉为界面原型 02 的命令面板 `.cmdk`（fixed 遮罩、480px 白卡片、输入行 + kbd Esc、底部键位提示），
+ * 逻辑不变：顶部输入框（自动聚焦，Esc 关闭）→ 类型 Tab（全部/导图/条目/会话，带计数）→ 分组结果列表；
  * 片段关键词 <mark> 高亮（04 §6.3 前端高亮）；点击结果回调跳转（定位信息由后端命中行提供）。
  */
 export function SearchOverlay({
@@ -93,59 +94,54 @@ export function SearchOverlay({
   }
 
   return (
-    <div className="search-overlay" onMouseDown={onClose} onKeyDown={onKeyDown}>
-      <div className="search-panel" role="dialog" aria-label="全局搜索" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="search-input-row">
-          <span className="search-icon" aria-hidden="true">
-            🔍
-          </span>
+    <div className="cmdk" onMouseDown={onClose} onKeyDown={onKeyDown}>
+      <div className="cmdk-panel" role="dialog" aria-modal="true" aria-label="全局搜索" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="cmdk-input">
           <input
             ref={inputRef}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="搜索导图节点、条目与会话（Esc 关闭）"
+            placeholder="搜索导图节点、条目与会话…"
             aria-label="搜索关键词"
           />
-          <button className="search-close" onClick={onClose} aria-label="关闭搜索">
-            ✕
-          </button>
+          <kbd aria-hidden="true">Esc</kbd>
         </div>
 
-        <div className="search-tabs" role="tablist">
+        <div className="cmdk-tabs" role="tablist">
           {(['all', ...SEARCH_RESULT_TYPES] as Tab[]).map((t) => (
             <button
               key={t}
               role="tab"
               aria-selected={tab === t}
-              className={`search-tab${tab === t ? ' active' : ''}`}
+              className={`cmdk-tab${tab === t ? ' active' : ''}`}
               onClick={() => setTab(t)}
             >
               {t === 'all' ? '全部' : SEARCH_RESULT_LABELS[t]}
-              <span className="search-tab-count">{counts[t]}</span>
+              <span className="cmdk-tab-count">{counts[t]}</span>
             </button>
           ))}
         </div>
 
-        <div className="search-body">
-          {!q.trim() && <p className="search-hint">输入关键词，搜索全部工作区的导图节点文本、条目标题/正文与会话标题</p>}
-          {loading && <p className="search-hint">搜索中…</p>}
+        <div className="cmdk-body">
+          {!q.trim() && <p className="cmdk-hint">输入关键词，搜索全部工作区的导图节点文本、条目标题/正文与会话标题</p>}
+          {loading && <p className="cmdk-hint">搜索中…</p>}
           {!loading && error && (
             <p className="error" role="alert">
               {error}
             </p>
           )}
           {!loading && !error && results && counts.all === 0 && (
-            <div className="search-empty">
-              <p className="search-hint">未找到，试试其他关键词</p>
+            <div className="cmdk-empty">
+              <p className="cmdk-hint">未找到，试试其他关键词</p>
               {onBrowseTags && (
-                <button className="search-browse-tags" onClick={onBrowseTags}>
+                <button className="cmdk-browse-tags" onClick={onBrowseTags}>
                   按标签浏览（快速过滤入口）
                 </button>
               )}
             </div>
           )}
           {!loading && !error && results && counts.all > 0 && (
-            <ul className="search-results">
+            <ul className="cmdk-list">
               {tab === 'all' ? (
                 <>
                   {counts.mindmap > 0 && (
@@ -182,6 +178,12 @@ export function SearchOverlay({
             </ul>
           )}
         </div>
+
+        <div className="cmdk-foot" aria-hidden="true">
+          <span>↑↓ 选择</span>
+          <span>Enter 执行</span>
+          <span>Esc 关闭</span>
+        </div>
       </div>
     </div>
   )
@@ -189,7 +191,7 @@ export function SearchOverlay({
 
 function SectionHeader({ label, count }: { label: string; count: number }) {
   return (
-    <li className="search-section-header" aria-hidden="true">
+    <li className="cmdk-section-header" aria-hidden="true">
       {label} · {count}
     </li>
   )
@@ -217,17 +219,17 @@ function MindmapRow({
   return (
     <li>
       <button
-        className="search-hit"
+        className="cmdk-hit"
         aria-label={hit.name}
         onClick={() => onNavigate({ kind: 'mindmap', workspaceId: hit.workspaceId, mindmapId: hit.id, nodeId: hit.nodeId })}
       >
-        <span className="search-hit-title">
+        <span className="cmdk-hit-title">
           🗺 <Highlighted text={hit.name} tokens={tokens} />
         </span>
-        <span className="search-hit-snippet">
+        <span className="cmdk-hit-snippet">
           <Highlighted text={hit.snippet} tokens={tokens} />
         </span>
-        <span className="search-hit-meta">
+        <span className="cmdk-hit-meta">
           {hit.workspaceName} · {hit.nodeCount} 节点
         </span>
       </button>
@@ -247,7 +249,7 @@ function EntryRow({
   return (
     <li>
       <button
-        className="search-hit"
+        className="cmdk-hit"
         aria-label={`#${hit.seq} ${ENTRY_TYPE_LABELS[hit.type]} ${hit.sessionTitle}`}
         onClick={() =>
           onNavigate({
@@ -259,13 +261,13 @@ function EntryRow({
           })
         }
       >
-        <span className="search-hit-title">
+        <span className="cmdk-hit-title">
           #{hit.seq} {ENTRY_TYPE_LABELS[hit.type]} · <Highlighted text={hit.sessionTitle} tokens={tokens} />
         </span>
-        <span className="search-hit-snippet">
+        <span className="cmdk-hit-snippet">
           <Highlighted text={hit.snippet} tokens={tokens} />
         </span>
-        <span className="search-hit-meta">{hit.workspaceName}</span>
+        <span className="cmdk-hit-meta">{hit.workspaceName}</span>
       </button>
     </li>
   )
@@ -283,14 +285,14 @@ function SessionRow({
   return (
     <li>
       <button
-        className="search-hit"
+        className="cmdk-hit"
         aria-label={hit.title}
         onClick={() => onNavigate({ kind: 'session', workspaceId: hit.workspaceId, sessionId: hit.id })}
       >
-        <span className="search-hit-title">
+        <span className="cmdk-hit-title">
           💬 <Highlighted text={hit.title} tokens={tokens} />
         </span>
-        <span className="search-hit-meta">
+        <span className="cmdk-hit-meta">
           {hit.workspaceName} · {hit.status === 'completed' ? '已完成' : '进行中'}
         </span>
       </button>

@@ -1,0 +1,347 @@
+/* 节点详情检视栏内容（界面原型 02 §「检视栏」）：由 MindMapEditor createPortal 渲染进 App 的
+   300px <aside class="inspector">（列宽/边框/滚动由 App.css 负责）。
+   结构：.insp-head / .insp-body / .insp-title / .meta-grid / .note / .commit / .sec-row /
+   .entry-row / .tags / .insp-foot，外加产品能力「外观」区（形状/颜色/加粗，compact 控件）。
+   颜色全部走 index.css token；无动效（原型要求）。 */
+
+.insp-head {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.insp-body {
+  padding: 16px 18px 24px;
+}
+
+.insp-title {
+  margin: 0 0 12px;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+.meta-grid {
+  padding: 8px 0;
+  margin: 0 0 14px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.meta-grid div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.meta-grid dt {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  margin: 0;
+  white-space: nowrap;
+}
+
+.meta-grid dd {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note {
+  margin: 0 0 16px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  overflow-wrap: break-word;
+}
+
+.commit {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  margin: 0 0 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+}
+
+.commit-label {
+  font-size: 10px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  padding-top: 1px;
+}
+
+.commit b {
+  display: block;
+  font: 10.5px/1.3 var(--mono);
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.commit span {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-3);
+  margin-top: 2px;
+  overflow-wrap: break-word;
+}
+
+.sec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.sec-row .count {
+  font-size: 9.5px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.insp-sec-gap {
+  margin-top: 16px;
+}
+
+.insp-muted {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.entry-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entry-row:last-of-type {
+  border-bottom: 0;
+}
+
+.entry-row:hover .entry-text {
+  color: var(--ink);
+}
+
+.entry-time {
+  font: 10px/1.4 var(--mono);
+  color: var(--ink-3);
+}
+
+.entry-text {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: break-word;
+}
+
+.entry-type {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.insp-tag {
+  font-size: 10px;
+  color: var(--ink-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+
+.insp-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+/* 外观：形状/颜色/加粗（既有 updateStyles 能力）。原型检视栏无「外观」常驻区：
+   .insp-foot 的「样式」按钮展开小浮层；.mm-style-panel 类名沿用旧验收脚本选择器。 */
+.insp-style-wrap {
+  position: relative;
+}
+
+.insp-style-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 6;
+  width: 248px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow);
+}
+
+.insp-style-note {
+  font-size: 9.5px;
+  color: var(--ink-3);
+}
+
+.mm-style-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mm-style-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mm-style-label {
+  width: 34px;
+  flex: 0 0 34px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.mm-style-group > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mm-style-group > button:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.mm-style-group > button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mm-shape-icon {
+  display: inline-block;
+  width: 16px;
+  height: 11px;
+  background: var(--line-strong);
+  border-radius: 3px;
+}
+
+.mm-shape-icon.shape-rect {
+  border-radius: 0;
+}
+
+.mm-shape-icon.shape-ellipse {
+  border-radius: 999px;
+}
+
+.mm-shape-icon.shape-diamond {
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+/* 色块按钮：覆盖 .mm-style-group > button 的 24×24 通用尺寸（选择器特异性提高） */
+.mm-style-group > button.mm-color-swatch {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  padding: 0;
+  cursor: pointer;
+}
+
+.mm-style-group > button.mm-color-swatch.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.insp-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.insp-btn {
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 10.5px;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.insp-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.insp-btn.active {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.insp-foot .insp-btn.danger {
+  color: var(--clay);
+  margin-left: auto;
+}
+
+.insp-foot .insp-btn.danger:disabled {
+  color: var(--ink-3);
+  opacity: 0.6;
+  cursor: default;
+  background: transparent;
+}

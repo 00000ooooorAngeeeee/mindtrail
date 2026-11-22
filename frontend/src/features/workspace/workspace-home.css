@@ -1,0 +1,133 @@
+/* 工作区总览（主路径入口页）——沿用原型 token：暖纸底、白卡片、细边框 */
+
+.workspace-home {
+  padding: 18px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.home-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow);
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+}
+
+.home-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.home-card-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.home-card-head .n {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--ink-3);
+}
+
+.home-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.home-list button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 4px;
+  border-radius: var(--r-control);
+  text-align: left;
+}
+
+.home-list button:hover {
+  background: var(--hover);
+}
+
+.home-list .nm {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-list .ct {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.home-empty {
+  font-size: 11px;
+  color: var(--ink-3);
+  padding: 6px 4px;
+  margin: 0;
+}
+
+.home-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 0;
+}
+
+.home-tags .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  font-size: 10.5px;
+  color: var(--ink-2);
+}
+
+.home-tags .tag b {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.home-card-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.text-btn {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  border-radius: 4px;
+  padding: 3px 4px;
+}
+
+.text-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}

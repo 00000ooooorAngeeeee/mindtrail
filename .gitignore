@@ -32,3 +32,6 @@ desktop/vendor/
 # 系统文件
 .DS_Store
 Thumbs.db
+
+# WorkBuddy 项目记忆/本地数据
+.workbuddy/

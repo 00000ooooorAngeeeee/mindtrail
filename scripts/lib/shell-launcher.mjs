@@ -81,15 +81,28 @@ export function cdpListUrl(port) {
 }
 
 /**
+ * 判定页面目标是否为本应用窗口。
+ * 2026-11 起壳改为 frameless + AssetServer 同源反代：窗口 URL 是 `http://wails.localhost/`
+ *（页面 HTML 由 Wails 注入 `/wails/runtime.js`，窗口按钮依赖该 runtime）；开发/旧产物也可能仍是 17860。
+ */
+export function isAppPageUrl(url, backendPort = 17860) {
+  if (!url) return false
+  return url.includes(`:${backendPort}`) || url.includes('wails.localhost')
+}
+
+/**
  * 过滤出真正的页面目标：WebView2 会同时暴露 about:blank 与多个后台目标，
- * 只取 `type === 'page'` 且 url 指向本应用（17860），优先最靠后的（最后创建的主窗口）。
+ * 只取 `type === 'page'` 且 url 指向本应用（17860 或 wails.localhost），优先最靠后的（最后创建的主窗口）；
+ * 没有应用页面时才回退 about:blank/任意 page（兼容壳还在重定向的瞬间）。
  */
 export function pickPageTarget(targets, backendPort = 17860) {
   if (!Array.isArray(targets)) return null
   const pages = targets.filter((t) => t?.type === 'page' && typeof t.webSocketDebuggerUrl === 'string')
   if (pages.length === 0) return null
-  const appPages = pages.filter((t) => !t.url || t.url === 'about:blank' || t.url.includes(`:${backendPort}`))
-  const pool = appPages.length > 0 ? appPages : pages
+  const appPages = pages.filter((t) => isAppPageUrl(t.url, backendPort))
+  if (appPages.length > 0) return appPages[appPages.length - 1]
+  const blank = pages.filter((t) => !t.url || t.url === 'about:blank')
+  const pool = blank.length > 0 ? blank : pages
   return pool[pool.length - 1]
 }
 

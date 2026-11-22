@@ -5,19 +5,27 @@
 //       起 WebView2 壳窗口（可选）→ 反序关闭并确认无残留进程。
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const FIX = 'E:\\DeepseekHarness\\.mysql-fixture'
-const MYSQL_DIR = path.join(FIX, 'mysql-8.0.45-winx64')
+// 路径一律由脚本位置推导（2026-11 修复：此前硬编码 E:\DeepseekHarness，仓库换盘/换目录后脚本即失效）。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const APP_DIR = path.join(ROOT, 'release')
+// 便携库优先用 vendor 已就位目录（与 package-desktop 一致），回退 release/mysql（已组装产物）。
+const MYSQL_DIR = process.env.E2E_MYSQL_DIR || [
+  path.join(ROOT, 'desktop', 'vendor', 'mysql'),
+  path.join(APP_DIR, 'mysql'),
+].find((p) => existsSync(path.join(p, 'bin', 'mysqld.exe'))) || path.join(APP_DIR, 'mysql')
 const BIN = path.join(MYSQL_DIR, 'bin')
 const MYSQLD = path.join(BIN, 'mysqld.exe')
 const MYSQLADMIN = path.join(BIN, 'mysqladmin.exe')
 const MYSQL_CLI = path.join(BIN, 'mysql.exe')
-const APP_DIR = 'E:\\DeepseekHarness\\mindtrail\\release'
 const BACKEND_EXE = path.join(APP_DIR, 'trailmind-backend', 'trailmind-backend.exe')
-const APPDATA_ROOT = process.env.E2E_APPDATA_ROOT || 'E:\\DeepseekHarness\\.e2e-appdata'
+// 数据/日志缺省落系统临时目录，避免在仓库里留验收残渣（仍可用 env 指向固定目录复用）。
+const APPDATA_ROOT = process.env.E2E_APPDATA_ROOT || path.join(os.tmpdir(), 'trailmind-e2e-appdata')
 const DATA_DIR = path.join(APPDATA_ROOT, 'TrailMind', 'db')
-const LOG_DIR = process.env.E2E_LOG_DIR || 'E:\\DeepseekHarness\\.e2e-logs'
+const LOG_DIR = process.env.E2E_LOG_DIR || path.join(os.tmpdir(), 'trailmind-e2e-logs')
 const DB_PORT = Number(process.env.E2E_DB_PORT || 13306)
 const BE_PORT = 17860
 
@@ -110,8 +118,13 @@ const procs = []
 const results = []
 
 try {
+  // 前置体检：缺产物时给出可执行的修复命令，而不是晦涩的 ENOENT。
+  for (const [label, p] of [['便携 MySQL', MYSQLD], ['后端 app-image', BACKEND_EXE]]) {
+    if (!existsSync(p)) throw new Error(`缺少${label}：${p}（先执行 npm run package）`)
+  }
   rmSync(LOG_DIR, { recursive: true, force: true })
   mkdirSync(LOG_DIR, { recursive: true })
+  log('仓库根', ROOT)
   log('日志目录', LOG_DIR)
 
   // 1) 初始化数据目录（等价壳 DecideInit：全新目录 → init）

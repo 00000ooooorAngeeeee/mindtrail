@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useKeymap } from '../../utils/useKeymap'
 import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
 import { getSessionLinks } from '../../api/linkage'
 import { bindCommits, getCommitDetail, getCommits, getSessionCommits, unbindCommit } from '../../api/git'
@@ -32,7 +31,6 @@ import {
   unboundCommits,
 } from './gitTimeline'
 import { renderMarkdown } from './markdown'
-import { loadEntryType, saveEntryType } from './typeMemory'
 import { useInfiniteScroll } from './useInfiniteScroll'
 import { formatTime } from './time'
 import { datetimeLocalToIso, isoToDatetimeLocal, nowLocalIso } from './entryTime'
@@ -44,28 +42,37 @@ export const PAGE_SIZE = 50
 const GIT_COMMIT_PAGE_LIMIT = 50
 
 /**
- * 会话详情页（时间线，07 §6 任务二/三/四 + M4 任务一搜索跳转）：
- * 头部（标题/状态/时间跨度/条目数 + 导出 Markdown + 结束会话）、垂直时间线（memo 化条目卡片：Markdown 渲染 +
- * 类型着色 + 图标 + 时间戳列，无限滚动每页 50）、底部常驻快速记录框（Enter 提交、Shift+Enter 换行、类型记忆、Ctrl+E 聚焦）、
- * 条目编辑/删除、commit 徽标点击打开详情弹层（PRD C3.5，含解绑）、
- * Git：5s 轮询新提交感知 + 未绑定缓冲 + 建议卡片（同会话最多 3 次提醒）+ Git 时间线面板（绑定/解绑）。
- * 搜索跳转（PRD D2）：initialPage 定位条目所在页（按 seq 估算），initialHighlightEntryId 命中后滚动并闪烁。
+ * 会话详情页（时间线，07 §6 任务二/三/四 + M4 任务一搜索跳转 + 界面原型 02 工作台语言）：
+ * - 页内不再渲染返回按钮/大标题（60px 工作区头由 App 统一渲染），顶部为 40px 页内工具条：
+ *   状态徽标 + 时间跨度/条目数 + 仓库 + 标签过滤 + 导出 Markdown/JSON + 结束会话；
+ * - 垂直时间线（memo 化条目卡片：Markdown 渲染 + 类型着色 + 图标 + 时间戳列，无限滚动每页 50）；
+ * - 条目编辑/插入（含补记时间）/删除；commit 徽标点击打开详情弹层（PRD C3.5，含解绑）；
+ * - Git：5s 轮询新提交感知 + 未绑定缓冲 + 建议卡片（同会话最多 3 次提醒）+ Git 时间线面板（绑定/解绑）；
+ * - 搜索跳转（PRD D2）：initialPage 定位条目所在页，initialHighlightEntryId 命中后滚动并静态高亮 2s。
+ * 快速记录已上移到全局 72px `.capture`（App 统一处理 Ctrl+E）；本组件通过 refreshSignal 在外部写入后重载第 1 页，
+ * 并通过 onEntryCountChange 上报条目总数供工作区头 meta 使用。
  */
 export function SessionView({
   sessionId,
-  onBack,
   initialPage = 1,
   initialHighlightEntryId = null,
   onOpenMindmapNode,
+  refreshSignal,
+  onEntryCountChange,
 }: {
   sessionId: number
-  onBack: () => void
+  /** 兼容旧调用：页内返回按钮不再渲染（由 App 的 60px 工作区头/会话标签栏承担返回）。 */
+  onBack?: () => void
   /** 搜索跳转：初始加载页（按条目 seq 估算，PAGE_SIZE 分页）。 */
   initialPage?: number
-  /** 搜索跳转：加载后闪烁定位的目标条目 id；本页不存在则静默忽略。 */
+  /** 搜索跳转：加载后高亮定位的目标条目 id；本页不存在则静默忽略。 */
   initialHighlightEntryId?: number | null
-  /** 联动（v1.1 P1）：点击条目引用节点 chip → 打开导图并定位该节点（闪烁）。 */
+  /** 联动（v1.1 P1）：点击条目引用节点 chip → 打开导图并定位该节点。 */
   onOpenMindmapNode?: (workspaceId: number, mindmapId: number, nodeId: string) => void
+  /** 快速记录/外部写入后自增：变化时重载第 1 页（保留当前过滤与高亮定位状态）。 */
+  refreshSignal?: number
+  /** 条目总数变化上报（entryTotal ?? 已加载条数；工作区头 meta 用）。 */
+  onEntryCountChange?: (n: number) => void
 }) {
   const [session, setSession] = useState<Session | null>(null)
   const [entries, setEntries] = useState<Entry[]>([])
@@ -73,10 +80,6 @@ export function SessionView({
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-
-  const [draftType, setDraftType] = useState<EntryType>(() => loadEntryType())
-  const [draftContent, setDraftContent] = useState('')
-  const quickRef = useRef<HTMLTextAreaElement | null>(null)
 
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editType, setEditType] = useState<EntryType>('action')
@@ -91,7 +94,7 @@ export function SessionView({
   const [insertContent, setInsertContent] = useState('')
   const [insertTime, setInsertTime] = useState('')
 
-  // 搜索跳转定位（PRD D2）：闪烁中的条目 id；highlightHandledRef 保证同一目标只处理一次。
+  // 搜索跳转定位（PRD D2）：高亮中的条目 id；highlightHandledRef 保证同一目标只处理一次。
   const [flashEntryId, setFlashEntryId] = useState<number | null>(null)
   const highlightHandledRef = useRef(false)
   const highlightRowRef = useRef<HTMLLIElement | null>(null)
@@ -159,6 +162,21 @@ export function SessionView({
     void load(initialPage)
   }, [load]) // eslint-disable-line react-hooks/exhaustive-deps -- initialPage 仅初始加载一次
 
+  // 快速记录等外部写入后刷新：refreshSignal 变化时重载第 1 页（首帧的初值不重复触发首次加载）。
+  const refreshHandledRef = useRef(refreshSignal)
+  useEffect(() => {
+    if (refreshSignal == null || refreshSignal === refreshHandledRef.current) return
+    refreshHandledRef.current = refreshSignal
+    void load(1)
+  }, [refreshSignal, load])
+
+  // 条目总数上报（工作区头 meta）：会话加载完成后按 total（entryTotal 优先）上报；
+  // total 变化、以及 App 在切换激活会话标签后传入新的回调时都会重新上报（便于 meta 纠正为当前会话数）。
+  useEffect(() => {
+    if (!session) return
+    onEntryCountChange?.(total)
+  }, [session, total, onEntryCountChange])
+
   // 工作区标签（过滤下拉数据源）。
   useEffect(() => {
     const wid = session?.workspaceId
@@ -184,14 +202,14 @@ export function SessionView({
       .finally(() => setFilterLoading(false))
   }, [filterTagId, sessionId])
 
-  // 搜索跳转定位：目标条目出现在已加载列表后滚动到视野并闪烁 2s。
+  // 搜索跳转定位：目标条目出现在已加载列表后滚动到视野并静态高亮 2s（无动画，原型要求）。
   useEffect(() => {
     if (initialHighlightEntryId == null || highlightHandledRef.current) return
     const found = entries.some((e) => e.id === initialHighlightEntryId)
     if (!found) return
     highlightHandledRef.current = true
     setFlashEntryId(initialHighlightEntryId)
-    highlightRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    highlightRowRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' })
     const timer = setTimeout(() => setFlashEntryId(null), 2000)
     return () => clearTimeout(timer)
   }, [entries, initialHighlightEntryId])
@@ -356,37 +374,11 @@ export function SessionView({
     }
   }
 
-  // Ctrl+E 聚焦快速记录框（03 §5 快捷键全集，v1.2 P2 起读自定义 keymap）
-  const { matches } = useKeymap()
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (matches('focusQuickRecord', e)) {
-        e.preventDefault()
-        quickRef.current?.focus()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [matches])
-
   const hasMore = total > entries.length
   const loadMore = useCallback(() => {
     void load(page + 1)
   }, [load, page])
   const sentinelRef = useInfiniteScroll(hasMore, loading, loadMore)
-
-  const submitAdd = async () => {
-    const content = draftContent
-    if (!content.trim()) return
-    try {
-      const created = await addEntry(sessionId, { type: draftType, contentMd: content })
-      setEntries((prev) => [...prev, created])
-      setTotal((t) => t + 1)
-      setDraftContent('')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '追加条目失败')
-    }
-  }
 
   const submitEdit = async (entry: Entry) => {
     if (!editContent.trim()) return
@@ -406,10 +398,10 @@ export function SessionView({
     }
   }
 
-  /** 打开「插入到该条目之后」面板（PRD C2.5）：类型沿用快速记录记忆，时间默认当前。 */
+  /** 打开「插入到该条目之后」面板（PRD C2.5）：已完成会话仅 review/note，其余默认 action；时间默认当前。 */
   const openInsert = (entry: Entry) => {
     setInsertEntryId(entry.id)
-    setInsertType(draftType)
+    setInsertType(session?.status === 'completed' ? 'review' : 'action')
     setInsertContent('')
     setInsertTime(nowLocalIso())
   }
@@ -460,16 +452,14 @@ export function SessionView({
 
   if (loading && !session) {
     return (
-      <section className="session-view">
-        <button onClick={onBack}>← 返回</button>
-        <p className="muted">加载中…</p>
+      <section className="session-view" aria-busy="true">
+        <p className="muted session-loading">加载中…</p>
       </section>
     )
   }
   if (!session) {
     return (
       <section className="session-view">
-        <button onClick={onBack}>← 返回</button>
         {error && (
           <p className="error" role="alert">
             {error}
@@ -481,37 +471,22 @@ export function SessionView({
 
   return (
     <section className="session-view">
-      <button onClick={onBack}>← 返回</button>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-
-      <header className="session-header">
-        <div className="session-title-row">
-          <h2>{session.title}</h2>
-          <span className={`status-badge status-${session.status}`}>
-            {completed ? '已完成' : '进行中'}
-          </span>
-        </div>
-        <p className="muted">
+      {/* 页内工具条（40px，与原型 .canvas-bar 同语言；大标题/返回由 App 工作区头承担） */}
+      <div className="session-bar">
+        <span className={`status-badge status-${session.status}`}>{completed ? '已完成' : '进行中'}</span>
+        <span className="session-span">
           {formatTime(session.startedAt)}–{completed ? formatTime(session.endedAt) : '进行中'} · 条目 {total} 条
-          {session.repoPath ? ` · 仓库 ${session.repoPath}` : ''}
-        </p>
-        <div className="session-header-actions">
-          <button onClick={() => void handleExport('markdown')} disabled={exporting}>
-            {exporting ? '导出中…' : '导出 Markdown'}
-          </button>
-          <button onClick={() => void handleExport('json')} disabled={exporting}>
-            {exporting ? '导出中…' : '导出 JSON'}
-          </button>
-          {!completed && <button onClick={() => setCompleting(true)}>结束会话</button>}
-        </div>
-        <div className="session-tag-filter">
-          <label htmlFor="session-tag-select">按标签过滤</label>
+        </span>
+        {session.repoPath && (
+          <span className="session-repo" title={session.repoPath}>
+            {session.repoPath}
+          </span>
+        )}
+        <div className="session-bar-right">
+          {/* 多会话标签同时挂载：不用 label/htmlFor（会重复 id），select 自带 aria-label */}
+          <span className="session-filter-label">按标签过滤</span>
           <select
-            id="session-tag-select"
+            className="session-filter-select"
             aria-label="标签过滤"
             value={filterTagId ?? ''}
             onChange={(e) => setFilterTagId(e.target.value ? Number(e.target.value) : null)}
@@ -523,21 +498,50 @@ export function SessionView({
               </option>
             ))}
           </select>
-          {filterTagId != null && <button onClick={() => setFilterTagId(null)}>清除过滤</button>}
+          {filterTagId != null && (
+            <button className="text-btn" onClick={() => setFilterTagId(null)}>
+              清除过滤
+            </button>
+          )}
+          <span className="session-bar-sep" aria-hidden="true" />
+          <button className="text-btn" onClick={() => void handleExport('markdown')} disabled={exporting}>
+            {exporting ? '导出中…' : '导出 Markdown'}
+          </button>
+          <button className="text-btn" onClick={() => void handleExport('json')} disabled={exporting}>
+            {exporting ? '导出中…' : '导出 JSON'}
+          </button>
+          {!completed && (
+            <button className="primary-btn" onClick={() => setCompleting(true)}>
+              结束会话
+            </button>
+          )}
         </div>
-        {completing && (
-          <div className="complete-panel">
-            <textarea
-              aria-label="结束总结"
-              placeholder="写一段结束总结（将写入 review 条目）"
-              value={summaryDraft}
-              onChange={(e) => setSummaryDraft(e.target.value)}
-            />
-            <button onClick={() => void handleComplete()}>确认结束</button>
-            <button onClick={() => setCompleting(false)}>取消</button>
+      </div>
+
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {completing && (
+        <div className="complete-panel">
+          <textarea
+            aria-label="结束总结"
+            placeholder="写一段结束总结（将写入 review 条目）"
+            value={summaryDraft}
+            onChange={(e) => setSummaryDraft(e.target.value)}
+          />
+          <div className="complete-actions">
+            <button className="primary-btn" onClick={() => void handleComplete()}>
+              确认结束
+            </button>
+            <button className="text-btn" onClick={() => setCompleting(false)}>
+              取消
+            </button>
           </div>
-        )}
-      </header>
+        </div>
+      )}
 
       {suggestCommit && (
         <div className="git-suggest">
@@ -648,7 +652,7 @@ export function SessionView({
           )}
         </div>
       ) : entries.length === 0 && !loading ? (
-        <p className="muted">暂无条目</p>
+        <p className="muted session-empty">暂无条目</p>
       ) : (
         <ul className="entry-list">
           {entries.map((entry) => (
@@ -698,8 +702,14 @@ export function SessionView({
                         onChange={(e) => setEditTime(e.target.value)}
                       />
                     </label>
-                    <button onClick={() => void submitEdit(entry)}>保存</button>
-                    <button onClick={() => setEditingId(null)}>取消</button>
+                    <div className="entry-edit-actions">
+                      <button className="primary-btn" onClick={() => void submitEdit(entry)}>
+                        保存
+                      </button>
+                      <button className="text-btn" onClick={() => setEditingId(null)}>
+                        取消
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : insertEntryId === entry.id ? (
@@ -736,17 +746,20 @@ export function SessionView({
                         onChange={(e) => setInsertTime(e.target.value)}
                       />
                     </label>
-                    <button onClick={() => void submitInsert()} disabled={!insertContent.trim()}>
-                      插入
-                    </button>
-                    <button
-                      onClick={() => {
-                        setInsertEntryId(null)
-                        setInsertContent('')
-                      }}
-                    >
-                      取消
-                    </button>
+                    <div className="entry-edit-actions">
+                      <button className="primary-btn" onClick={() => void submitInsert()} disabled={!insertContent.trim()}>
+                        插入
+                      </button>
+                      <button
+                        className="text-btn"
+                        onClick={() => {
+                          setInsertEntryId(null)
+                          setInsertContent('')
+                        }}
+                      >
+                        取消
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -772,44 +785,8 @@ export function SessionView({
         </ul>
       )}
 
-      {loading && <p className="muted">加载中…</p>}
+      {loading && <p className="muted session-loading">加载中…</p>}
       <div ref={sentinelRef} className="entry-sentinel" aria-hidden="true" />
-
-      <div className="quick-entry-bar">
-        <div className="quick-entry">
-          <select
-            aria-label="类型"
-            value={draftType}
-            onChange={(e) => {
-              const t = e.target.value as EntryType
-              setDraftType(t)
-              saveEntryType(t)
-            }}
-          >
-            {typeOptions.map((t) => (
-              <option key={t} value={t}>
-                {ENTRY_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </select>
-          <textarea
-            ref={quickRef}
-            aria-label="记录内容"
-            placeholder="输入记录内容（Enter 发送，Shift+Enter 换行，Ctrl+E 聚焦）"
-            value={draftContent}
-            onChange={(e) => setDraftContent(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                void submitAdd()
-              }
-            }}
-          />
-          <button onClick={() => void submitAdd()} disabled={!draftContent.trim()}>
-            追加
-          </button>
-        </div>
-      </div>
 
       {detailTarget && (
         <CommitDetailModal

@@ -2,7 +2,8 @@
 //
 // 与旧版差异：不再由 Electron 拉起后端 jar，而是直接运行自包含产物 release/trailmind-shell.exe——
 // 壳自行：初始化并启动便携 MySQL（13306）→ 启动后端 app-image（bundled JRE）→ 开 WebView2 窗口加载
-// http://127.0.0.1:17860（后端同源服务前端）→ 关窗反序清理（含强杀兜底的运行态文件）。
+// http://wails.localhost/（壳内 AssetServer 同源反代 17860，Wails 注入 runtime.js 供自绘窗口按钮）
+// → 关窗反序清理（含强杀兜底的运行态文件）。
 //
 // 前置：`npm run package:desktop`（或至少完成 build + package:backend + wails build 并组装 release/）。
 // 关闭窗口即退出；本脚本 Ctrl+C 时整树终止（taskkill /T /F）兜底。
@@ -33,7 +34,7 @@ process.on('SIGTERM', () => shutdown(0))
 const exe = resolveShellExe(ROOT)
 if (!exe) {
   console.error('[launch] 未找到壳产物，请先执行：')
-  console.error('         npm run package:desktop   # 完整自包含打包（前端+后端 app-image+便携 MySQL+壳）')
+  console.error('         npm run package          # 完整自包含打包（前端+后端 app-image+便携 MySQL+壳）')
   console.error(`         期望位置：${resolveReleaseShellPath(ROOT)} 或 desktop/wails/build/bin/trailmind-shell.exe`)
   process.exit(1)
 }
@@ -42,12 +43,12 @@ if (!exe) {
 const appDir = path.dirname(exe)
 for (const [label, rel] of [['便携 MySQL', 'mysql/bin/mysqld.exe'], ['后端 app-image', 'trailmind-backend/trailmind-backend.exe']]) {
   if (!existsSync(path.join(appDir, rel))) {
-    console.warn(`[launch] 警告：${label} 未就位（${rel}）——壳启动会失败，请先 npm run package:desktop`)
+    console.warn(`[launch] 警告：${label} 未就位（${rel}）——壳启动会失败，请先 npm run package`)
   }
 }
 
-console.log(`[launch] 拉起 Wails 桌面端：${exe}`)
-console.log('[launch] 壳将自行启动便携 MySQL(13306) 与后端(17860)，窗口加载 http://127.0.0.1:17860；无需 vite/浏览器')
+console.log('[launch] 拉起 Wails 桌面端：' + exe)
+console.log('[launch] 壳将自行启动便携 MySQL(13306) 与后端(17860)，窗口经 wails.localhost 同源反代加载；无需 vite/浏览器')
 const child = spawn(exe, [], { cwd: appDir, stdio: 'inherit', windowsHide: false })
 children.push(child)
 child.on('exit', (code) => {

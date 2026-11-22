@@ -7,6 +7,8 @@ import type { BatchSelect } from '../utils/useBatchSelect'
  *
  * 删除/合并前的二次确认与 API 调用由调用方 onDelete/onMerge 承担（不同实体文案/级联不同，
  * 调用方用 batchConfirmText/batchMergeConfirmText）。
+ * 视觉：原型工作台语言（白底细线 / 6px 圆角 / 主按钮 accent），样式见 components/toaster.css 的
+ * 「批量操作栏」段（BatchSelectToolbar 无独立 css，随根组件 Toaster 全局注入主题控件样式）。
  */
 export function BatchSelectToolbar({
   batch,
@@ -26,13 +28,13 @@ export function BatchSelectToolbar({
 }) {
   if (!batch.selectMode) {
     return canEnter ? (
-      <button className="batch-enter" onClick={batch.enter}>
+      <button className="batch-enter batch-select-enter" onClick={batch.enter}>
         批量操作
       </button>
     ) : null
   }
   return (
-    <div className="batch-toolbar">
+    <div className="batch-toolbar batch-select-bar" role="group" aria-label="批量操作">
       <button onClick={() => (batch.isAllSelected ? batch.clearSelection() : batch.selectAll())}>
         {batch.isAllSelected ? '取消全选' : '全选'}
       </button>

@@ -1,0 +1,10 @@
+TknnXrGqfPF485I8h1HDykBhL5XeUWkKMVDyvtLF9ZopEzTV25OvYZfL7cQfghinjS4xNVuJAadXXnkUrIJnVL8D6XUFsqU7
+
+# 设计种子（仅用于本次探索，不进入产品界面）
+# 长度 96；数字序列 4 8 5 8 1 5 9 2 5 7 4 8 6 7；大写 45 / 小写 37
+# ASCII 和 mod 360 = 79；数字和 80 → 主色相 79–80（黄绿）
+# 重复二元组 Dy ×2 → 双轨/双规则；重复字符 nn、XX → 双点标记
+# 连续升序 fghi → 四级层级；开头 Tk → tick（刻度）；结尾 U7 → 7px 小刻度
+# 96 → 12 列 / 960ms 录制脉冲；45 → 45° 切角；37 → 标题栏高度
+
+# v2（办公静音版）：保留色相 79–80 并降低饱和度；移除 45° 切角、刻度、37px、双点、960ms 脉冲等装饰性推导；详见 README。
