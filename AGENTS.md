@@ -8,10 +8,10 @@
 
 ## 技术栈（一句话）
 
-- 壳：**Wails（Go + WebView2）**——自包含打包态桌面端 `desktop/wails/`（自行初始化/拉起便携 MySQL 与后端 app-image，开 **frameless 1440×900** WebView2 窗口；窗口加载 `http://wails.localhost/`，由壳内 AssetServer 同源反代 127.0.0.1:17860 并注入 `/wails/runtime.js` 供自绘窗口按钮使用）；2026-08-24 起 Electron 壳已退役
-- 前端：React 18 + TypeScript + Vite + Zustand + React Flow（画布）+ CodeMirror 6（Markdown）
-- 后端：Java 21 + Spring Boot 3 + MyBatis-Plus + JGit，REST API 监听 127.0.0.1:17860
-- 数据库：MySQL 8.x（库名 `trailmind`），schema 见 docs/05，幂等建表
+- 壳：**Wails（Go+WebView2）**——自包含打包态桌面端`desktop/wails/`（单进程拉起后端app-image并注入`TRAILMIND_DB_PATH`，开**frameless 1440×900**WebView2窗口；窗口加载`http://wails.localhost/`，由壳内AssetServer同源反代`127.0.0.1:17860`并注入`/wails/runtime.js`供自绘窗口按钮使用）；2026-08-24起Electron壳已退役；2026-12起移除便携MySQL编排
+- 前端：React 18+TypeScript+Vite+Zustand+React Flow（画布）+CodeMirror 6（Markdown）
+- 后端：Java 21+Spring Boot 3+MyBatis-Plus+JGit，REST API监听`127.0.0.1:17860`
+- 数据库：**内嵌单文件SQLite+FTS5（`trigram`分词器）**，默认`%APPDATA%/TrailMind/trailmind.db`（WAL+单写连接），schema见`backend/src/main/resources/db/schema.sql`与docs/05，幂等建表，零外部MySQL依赖
 
 ## 必守规则（违反 = 返工）
 
@@ -114,6 +114,10 @@
 - [x] **修复Logo假「加载中…」+A档位减法清理（07 §36，2026-12，暂未打包Wails）**——已完成：修`App.tsx`同导图重复点击Logo/切换/历史恢复误重置`mindmapView`导致的永久「加载中…」；已将A/B/C三档减法路线记入思迹`n6`；A档移除OPML与会话JSON导出、删除`BatchSelectToolbar`/`useBatchSelect`/`batchSelection`/`entryTime`等6个死文件、清理`App.css`约243行僵尸CSS及条目插入(`afterSeq`)与补记时间重表单。验证：前端`tsc`0错+vitest**310/310**（39文件）、MCP**4/4**、脚本**115/115**。
 
 - [x] **B档位减法：形状/自由便签/多会话标签页/4类型收口（07 §37，2026-12，暂未打包Wails）**——已完成：移除`NODE_SHAPES`统一圆角卡片（保留8色板与加粗）；移除自由便签创建入口（保留存量`sticky`兼容）；收敛多会话标签栏为清爽单会话时间线+「返回画布」；`typeMemory.ts`新增`normalizePrimaryType()`，`QuickRecordBar`移除`…`更多下拉仅留`拍板`/`踩坑`/`进展`/`待办`4枚胶囊，`SessionView`编辑旧条目保留原标签防误改。验证：前端`tsc`0错+vitest**309/309**（39文件）、MCP**4/4**、脚本**115/115**。
+
+- [x] **C档位减法：彻底摆脱外部MySQL，迁入内嵌单文件SQLite+FTS5（07 §38，2026-12，暂未打包Wails）**——已完成：后端切至`sqlite-jdbc:3.47.1.0`+WAL单写连接+FTS5 `trigram`与6个同步触发器（≥3字符走FTS5，1–2字符走`LIKE`多词`AND`）；旧MySQL备份（32行）与SQLite库内新建数据（15行）无损合并导入46行（`1260`/`1293`/`1`/`2`全部保留）；删除Wails `mysql.go`改单进程`orchestrator.go`并清理打包/启动/验收脚本中便携MySQL逻辑；已记入实时SQLite思迹`n6`（`entryId=26951`）。验证：后端`mvn test`**283/283**、Go壳全部通过、前端`tsc`0错+vitest**309/309**（39文件）、MCP**4/4**、脚本**106/106**。
+
+- [x] **全站操作按钮图标化+导图×记录流合一+2个实机Bug修复（07 §39，2026-12，暂未打包Wails）**——已完成：`Icons.tsx`新增15枚1.5px线性SVG图标；`ContextMenu`支持`icon`槽位；重命名/删除/编辑/保存及检视栏底栏4钮改纯图标，`EntryCard`保留「图标+节点」，工具条/菜单/设置大按钮改图标+文字；剥离`selectedIds`与`scheduleAutoFit`修纸带定位弹回全景；顶部加`[画布|时间线]`切换器与可点面包屑；新建项目自动建「主导图」；隐形自建记录流取消先开会话门槛；「结束会话」改永不锁死「阶段总结」；新节点默认名`'新节点'`立即可拖拽。验证：前端`tsc`0错+vitest**310/310**（39文件）。
 
 - _注：以下 P2 项**暂不实现**，列入待排期：AI 会话自动摘要（方案已定，[09 §3](docs/09-风险清单与开放问题.md)：自带 Key 外部 API 为主 + 规则模板兜底，本地大模型预留 provider 接口）、每周复盘报告、会话模板、工作区模板、主题定制（基础 light/dark/system 主题已随 M4 任务四落地，此项指进阶自定义）。_
 
