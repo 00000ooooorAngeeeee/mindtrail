@@ -4,7 +4,7 @@
 // 与打包态的关系：打包态由 Wails 壳加载「后端同源服务的前端产物」（http://127.0.0.1:17860）。
 // 想让壳加载你刚改的前端，跑 `npm run dev:shell`（build 前端 → 进后端 static → 起壳）。
 //
-// 前置：MySQL 已启动（默认 127.0.0.1:3306，库 trailmind）；DB 凭据从根 .env 加载（gitignore 已忽略）。
+// 数据层（C 档位）：内嵌单文件 SQLite（默认 %APPDATA%\TrailMind\trailmind.db），无需外部 MySQL 或 .env 凭据。
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'

@@ -1,8 +1,8 @@
 // NSIS 安装包（S3）：把 `release/` 自包含产物做成「双击安装即用」的 Setup.exe。
 //
-// 为什么不用 `wails build -nsis`：Wails 内置的 NSIS 模板只打包壳 exe（不含我们的 mysql/ 与
-// trailmind-backend/ 两个同级目录，壳按 %APPDIR% 定位它们）。故本脚本自生成 .nsi：
-//   - 递归安装整份 release 布局（壳 exe + mysql/ + trailmind-backend/）；
+// 为什么不用 `wails build -nsis`：Wails 内置的 NSIS 模板只打包壳 exe（不含同级 trailmind-backend/ 目录，
+// 壳按 %APPDIR% 定位它）。故本脚本自生成 .nsi：
+//   - 递归安装整份 release 布局（壳 exe + trailmind-backend/）；
 //   - 数据不放进安装目录：运行期数据仍在 %APPDATA%\TrailMind（升级/卸载不丢数据）；
 //   - 卸载只删程序目录，保留用户数据（显式提示）。
 //
@@ -26,10 +26,9 @@ export const APP_DISPLAY_NAME = '思迹 TrailMind'
 export const APP_DIR_NAME = 'TrailMind'
 /** 壳 exe 名（与 wails.json 的 outputfilename 一致）。 */
 export const SHELL_EXE_NAME = 'trailmind-shell.exe'
-/** release 产物内必须存在的条目（壳 exe + 便携库 + 后端 app-image）。 */
+/** release 产物内必须存在的条目（壳 exe + 后端 app-image；C 档位内嵌 SQLite，无便携 MySQL）。 */
 export const REQUIRED_RELEASE_ENTRIES = [
   SHELL_EXE_NAME,
-  path.join('mysql', 'bin', 'mysqld.exe'),
   path.join('trailmind-backend', 'trailmind-backend.exe'),
 ]
 
@@ -116,7 +115,7 @@ ${iconLine}!insertmacro MUI_PAGE_WELCOME
 
 Section "Install" SecInstall
   SetOutPath "$INSTDIR"
-  ; 递归安装整份自包含产物：壳 exe + mysql\\（便携数据库）+ trailmind-backend\\（bundled JRE 后端）
+  ; 递归安装整份自包含产物：壳 exe + trailmind-backend\\（bundled JRE 后端 + 内嵌 SQLite）
   File /r "${src}\\*.*"
 
   ; 开始菜单与桌面快捷方式（指向壳 exe）

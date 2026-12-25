@@ -1,3 +1,24 @@
 trailmind:
   db:
     path: target/test-data/trailmind-test.db
+
+spring:
+  application:
+    name: trailmind-backend
+  datasource:
+    url: jdbc:sqlite:${trailmind.db.path}
+    driver-class-name: org.sqlite.JDBC
+    username: ""
+    password: ""
+    hikari:
+      maximum-pool-size: 1
+      minimum-idle: 1
+      connection-test-query: SELECT 1
+  sql:
+    init:
+      mode: never
+
+mybatis-plus:
+  type-handlers-package: com.trailmind.backend.config
+  configuration:
+    map-underscore-to-camel-case: true

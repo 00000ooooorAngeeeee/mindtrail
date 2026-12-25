@@ -33,16 +33,16 @@ test('readVersion：取 package.json 版本号', () => {
   assert.match(v, /^\d+\.\d+\.\d+$/)
 })
 
-test('requiredReleaseEntries：含壳 exe、便携库与后端 app-image', () => {
+test('requiredReleaseEntries：含壳 exe 与后端 app-image（无便携 MySQL）', () => {
   assert.ok(REQUIRED_RELEASE_ENTRIES.includes(SHELL_EXE_NAME))
-  assert.ok(REQUIRED_RELEASE_ENTRIES.includes(path.join('mysql', 'bin', 'mysqld.exe')))
   assert.ok(REQUIRED_RELEASE_ENTRIES.includes(path.join('trailmind-backend', 'trailmind-backend.exe')))
+  assert.strictEqual(REQUIRED_RELEASE_ENTRIES.length, 2)
 })
 
 test('missingReleaseEntries：齐全返回空、缺项逐个报出', () => {
   assert.deepStrictEqual(missingReleaseEntries(RELEASE, () => true), [])
-  const missing = missingReleaseEntries(RELEASE, (p) => !p.includes('mysqld.exe'))
-  assert.deepStrictEqual(missing, [path.join('mysql', 'bin', 'mysqld.exe')])
+  const missing = missingReleaseEntries(RELEASE, (p) => !p.includes('trailmind-backend.exe'))
+  assert.deepStrictEqual(missing, [path.join('trailmind-backend', 'trailmind-backend.exe')])
 })
 
 test('toNsisPath：统一反斜杠（makensis 要求）', () => {
@@ -71,7 +71,7 @@ test('buildMakensisArgs：/V2 + 约定式图标 + 脚本路径', () => {
   assert.deepStrictEqual(buildMakensisArgs('D:\\t\\a.nsi'), ['/V2', 'D:\\t\\a.nsi'])
 })
 
-test('buildNsiScript：递归打包 release 整份布局（含 mysql 与后端）', () => {
+test('buildNsiScript：递归打包 release 整份布局（含后端）', () => {
   const nsi = buildNsiScript({ version: '0.0.1', releaseDir: RELEASE, outFile: 'D:\\t\\release\\setup.exe', iconFile: 'D:\\t\\branding\\icon.ico' })
   assert.match(nsi, /File \/r "D:\\t\\release\\\*\.\*"/)
   assert.match(nsi, /OutFile "D:\\t\\release\\setup\.exe"/)

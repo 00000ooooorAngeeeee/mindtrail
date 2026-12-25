@@ -27,15 +27,15 @@ const APP_NAME = 'trailmind-backend'
 const MAIN_JAR = 'trailmind-backend-0.0.1.jar'
 const JAVA_VERSION = '21'
 
-// jdeps 静态分析可能遗漏的「反射/SPI 动态加载」模块（Spring Boot + MySQL Connector/J + JGit + Java2D PNG）。
-// 若冷启仍报 ClassNotFoundException，在此补充后重跑 jlink（设计文档 §10 风险表）。
+// jdeps 静态分析可能遗漏的「反射/SPI 动态加载」模块（Spring Boot + sqlite-jdbc + JGit + Java2D PNG）。
+// 若冷启仍报 ClassNotFoundException，在此补充后重跑 jlink。
 export const EXTRA_MODULES = [
-  'java.sql',           // HikariCP 反射加载 com.mysql.cj.jdbc.Driver（DriverManager/Connection）
-  'java.naming',        // MySQL Connector/J 与 Spring 的 JNDI 反射
+  'java.sql',           // HikariCP 反射加载 org.sqlite.JDBC（DriverManager/Connection）
+  'java.naming',        // Spring 的 JNDI 反射
   'java.management',    // Spring Boot / Logback JMX
   'jdk.unsupported',    // sun.misc.Unsafe（若干依赖库反射）
-  'jdk.crypto.ec',      // TLS 椭圆曲线（MySQL SSL / 未来 HTTPS）
-  'java.security.jgss', // MySQL GSS/Kerberos 认证
+  'jdk.crypto.ec',      // TLS 椭圆曲线（未来 HTTPS）
+  'java.security.jgss', // 安全认证兜底
   'java.desktop',       // MindmapPngRenderer 的 Java2D PNG 整图导出
   'java.logging',       // JUL（JGit / Logback 桥）
   'jdk.localedata',     // 中文 Locale 数据（日期/数字格式化，SPI 不随 requires 传递）
