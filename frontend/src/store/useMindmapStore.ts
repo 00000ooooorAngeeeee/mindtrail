@@ -43,6 +43,9 @@ import {
 /** 防抖保存间隔（04 §6.1：800ms 无操作即保存）。 */
 const SAVE_DEBOUNCE_MS = 800
 
+/** 新建节点默认标题：直接落画布立即可拖拽，无需先打字再移动。 */
+export const DEFAULT_NEW_NODE_TEXT = '新节点'
+
 interface MindmapState {
   mindmap: Mindmap | null
   content: MindmapContent | null
@@ -203,10 +206,9 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
       if (!content) return
       const resolvedLayout =
         layout !== undefined ? layout : computeNewChildLayout(parentId, content, effectivePositions(content))
-      const next = addChildPure(content, parentId, '', resolvedLayout)
+      const next = addChildPure(content, parentId, DEFAULT_NEW_NODE_TEXT, resolvedLayout)
       const newId = Object.keys(next.nodes).find((id) => !(id in content.nodes))
       apply(next, [newId ?? parentId])
-      if (newId) set({ editingNodeId: newId })
     },
 
     addSibling: (targetId, layout) => {
@@ -217,10 +219,9 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
         target && target.parentId && content.nodes[target.parentId] ? target.parentId : content.rootNodeId
       const resolvedLayout =
         layout !== undefined ? layout : computeNewChildLayout(parentId, content, effectivePositions(content))
-      const next = addSiblingPure(content, targetId, '', resolvedLayout)
+      const next = addSiblingPure(content, targetId, DEFAULT_NEW_NODE_TEXT, resolvedLayout)
       const newId = Object.keys(next.nodes).find((id) => !(id in content.nodes))
       apply(next, [newId ?? targetId])
-      if (newId) set({ editingNodeId: newId })
     },
 
     addStickyNote: (layout = null) => {

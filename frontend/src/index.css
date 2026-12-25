@@ -19,6 +19,8 @@
   --accent-hover: #5d6949;
   --accent-soft: #edf1e4;
   --accent-text: #55613f;
+  --selection-bg: rgba(109, 122, 86, 0.12);
+  --selection-rect-bg: rgba(109, 122, 86, 0.06);
   --blue: #5e7184;
   --blue-soft: #e9eef3;
   --clay: #9a5b4c;
@@ -90,6 +92,8 @@
   --accent-hover: #aab69c;
   --accent-soft: #24262a;
   --accent-text: #b6c1a7;
+  --selection-bg: rgba(155, 167, 142, 0.14);
+  --selection-rect-bg: rgba(155, 167, 142, 0.08);
   --blue: #8fa3b7;
   --blue-soft: #242a31;
   --clay: #c08a78;

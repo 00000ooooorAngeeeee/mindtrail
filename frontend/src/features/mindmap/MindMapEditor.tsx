@@ -38,6 +38,21 @@ import { useMindmapStore } from '../../store/useMindmapStore'
 import { downloadBase64File, downloadTextFile } from '../../utils/download'
 import { showToast } from '../../utils/toast'
 import { ContextMenu, type ContextMenuItem } from '../../components/ContextMenu'
+import {
+  IconCheck,
+  IconCornerUpLeft,
+  IconDownload,
+  IconFitView,
+  IconLayout,
+  IconLink,
+  IconMore,
+  IconPencil,
+  IconPlus,
+  IconRedo,
+  IconTrash,
+  IconUndo,
+  IconUnlink,
+} from '../../components/Icons'
 import type { QuickRecordInput, QuickRecordResult } from '../../components/QuickRecordBar'
 import { NODE_COLORS } from './nodeStyle'
 import { countDraftNodes, descendants } from './content'
@@ -70,6 +85,7 @@ export interface MindMapViewState {
   saving: boolean
   entryCount: number
   sessionId: number | null
+  hasSelectedNode: boolean
 }
 
 export interface MindMapEditorHandle {
@@ -559,10 +575,10 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         setMoreMenuOpen(false)
       }
     }
-    document.addEventListener('mousedown', onDown)
+    document.addEventListener('mousedown', onDown, true)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('mousedown', onDown, true)
       document.removeEventListener('keydown', onKey)
     }
   }, [exportMenuOpen, moreMenuOpen])
@@ -757,6 +773,20 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     })
   }, [confirmAllDrafts])
 
+  // 仅当节点增删或折叠状态变化时才自动适应视图——点击纸带定位/选中节点绝不抢镜头。
+  const structureFitKey = useMemo(() => {
+    if (!content) return ''
+    return Object.values(content.nodes)
+      .map((n) => `${n.id}:${n.collapsed ? 1 : 0}`)
+      .sort()
+      .join('|')
+  }, [content])
+
+  useEffect(() => {
+    if (!structureFitKey) return
+    scheduleAutoFit()
+  }, [structureFitKey, scheduleAutoFit])
+
   useEffect(() => {
     if (!content || dragging.current) return
     setNodes(
@@ -789,7 +819,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         handleEdgeEditDone,
       ),
     )
-    scheduleAutoFit()
   }, [
     content,
     positions,
@@ -810,7 +839,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     handleEdgeEditDone,
     setNodes,
     setEdges,
-    scheduleAutoFit,
   ])
 
   // 默认自由移动单个节点（弹性拉伸连线）；按住 Shift 拖动整棵子树。绝不误改层级。
@@ -996,9 +1024,12 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     [addNodeShortcut, linkEntryToSelected],
   )
 
+  const selectedNode = content && selectedIds.length > 0 ? (content.nodes[selectedIds[0]] ?? null) : null
+  const hasSelectedNode = selectedNode != null
+
   const reportedStateRef = useRef('')
   useEffect(() => {
-    const key = `${content ? Object.keys(content.nodes).length : 0}|${dirty}|${saving}|${tapeEntryCount}|${sessionId ?? 'null'}`
+    const key = `${content ? Object.keys(content.nodes).length : 0}|${dirty}|${saving}|${tapeEntryCount}|${sessionId ?? 'null'}|${hasSelectedNode}`
     if (reportedStateRef.current === key) return
     reportedStateRef.current = key
     onViewState?.({
@@ -1007,8 +1038,9 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
       saving,
       entryCount: tapeEntryCount,
       sessionId,
+      hasSelectedNode,
     })
-  }, [content, dirty, saving, tapeEntryCount, sessionId, onViewState])
+  }, [content, dirty, saving, tapeEntryCount, sessionId, hasSelectedNode, onViewState])
 
   const handleTapeEntryCount = useCallback((n: number) => {
     setTapeEntryCount((prev) => (prev === n ? prev : n))
@@ -1097,19 +1129,22 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         ...(target.draft
           ? [
               {
-                label: '✓ 确认保留此新枝',
+                label: '确认保留此新枝',
+                icon: <IconCheck size={14} />,
                 onClick: () => handleConfirmDraft(rfNode.id),
               } as ContextMenuItem,
               { type: 'divider' } as ContextMenuItem,
             ]
           : []),
         {
-          label: '＋ 新建子节点',
+          label: '新建子节点',
+          icon: <IconPlus size={14} />,
           hint: 'Tab',
           onClick: () => addChild(rfNode.id),
         },
         {
-          label: '＋ 新建同级节点',
+          label: '新建同级节点',
+          icon: <IconPlus size={14} />,
           hint: 'Enter',
           disabled: isTargetRoot,
           onClick: () => addSibling(rfNode.id),
@@ -1118,6 +1153,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
           ? [
               {
                 label: '移到根节点下',
+                icon: <IconCornerUpLeft size={14} />,
                 onClick: () => {
                   reparentNode(rfNode.id, content.rootNodeId)
                   showToast('已移到根节点下', {
@@ -1131,10 +1167,12 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
           : []),
         {
           label: '重命名标题',
+          icon: <IconPencil size={14} />,
           onClick: () => startEditingNode(rfNode.id),
         },
         {
           label: '挂接会话记录…',
+          icon: <IconLink size={14} />,
           onClick: () => openLinkDialog(rfNode.id),
         },
         { type: 'divider' },
@@ -1153,6 +1191,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         { type: 'divider' },
         {
           label: idsForAction.length > 1 ? `删除选中的 ${idsForAction.length} 个节点` : '删除节点',
+          icon: <IconTrash size={14} />,
           hint: 'Del',
           danger: true,
           disabled: idsForAction.every((id) => content.nodes[id]?.parentId === null),
@@ -1173,7 +1212,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
       const flowPos = rfRef.current?.screenToFlowPosition({ x: clientX, y: clientY })
       const items: ContextMenuItem[] = [
         {
-          label: '＋ 在此新建节点',
+          label: '在此新建节点',
+          icon: <IconPlus size={14} />,
           onClick: () => {
             if (flowPos) {
               addChild(selectedIds[0] ?? content.rootNodeId, { x: Math.round(flowPos.x), y: Math.round(flowPos.y) })
@@ -1184,11 +1224,12 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         },
         {
           label: '整理并适应视图',
+          icon: <IconLayout size={14} />,
           onClick: () => tidyLayout(),
         },
         { type: 'divider' },
-        { label: '导出 PNG 图片', onClick: () => void handleExport('PNG') },
-        { label: '导出 Markdown 大纲', onClick: () => void handleExport('MD') },
+        { label: '导出 PNG 图片', icon: <IconDownload size={14} />, onClick: () => void handleExport('PNG') },
+        { label: '导出 Markdown 大纲', icon: <IconDownload size={14} />, onClick: () => void handleExport('MD') },
       ]
       setContextMenu({ x: clientX, y: clientY, items, label: '画布操作菜单' })
     },
@@ -1205,10 +1246,11 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
           y: e.clientY,
           label: '连线操作菜单',
           items: [
-            { label: '编辑连线文字', onClick: () => setEditingEdgeId(edge.id) },
+            { label: '编辑连线文字', icon: <IconPencil size={14} />, onClick: () => setEditingEdgeId(edge.id) },
             { type: 'divider' },
             {
               label: '断开此连线',
+              icon: <IconUnlink size={14} />,
               danger: true,
               onClick: () => {
                 removeFreeEdge(edge.id)
@@ -1227,8 +1269,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
           y: e.clientY,
           label: '分支连线菜单',
           items: [
-            { label: '选中子节点', onClick: () => select(edge.target) },
-            { label: '＋ 新建同级分支', onClick: () => addSibling(edge.target) },
+            { label: '选中子节点', icon: <IconCornerUpLeft size={14} />, onClick: () => select(edge.target) },
+            { label: '新建同级分支', icon: <IconPlus size={14} />, onClick: () => addSibling(edge.target) },
           ],
         })
       }
@@ -1244,7 +1286,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
       .filter((n) => n.draft)
       .map((n) => ({ id: n.id, text: n.text }))
   }, [content])
-  const selectedNode = content && selectedIds.length > 0 ? (content.nodes[selectedIds[0]] ?? null) : null
   const selectedLinkCount = selectedNode ? (links[selectedNode.id]?.length ?? 0) : 0
 
   const handleInspectorQuickRecord = useCallback(
@@ -1275,12 +1316,13 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
 
   return (
     <div className="mm-editor canvas">
-      <div className="canvas-bar">
+      <div className="canvas-bar" role="toolbar" aria-label="画布工具栏">
         <button type="button" className="text-btn zoom" onClick={fitToView} title="适应视图">
           {Math.round(zoom * 100)}%
         </button>
-        <button type="button" className="text-btn" onClick={tidyLayout} title="整理布局（保留自由连线与便签，支持撤销）">
-          整理布局
+        <button type="button" className="text-btn btn-with-icon" onClick={tidyLayout} title="整理布局（保留自由连线与便签，支持撤销）">
+          <IconLayout size={13} />
+          <span>整理布局</span>
         </button>
         {draftCount > 0 && (
           <button
@@ -1292,6 +1334,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
             {draftCount} 个新枝 · 全部确认
           </button>
         )}
+        <span className="canvas-bar-sep" aria-hidden="true" />
         <div className="right mm-toolbar-actions" ref={canvasMenuRef}>
           <button
             type="button"
@@ -1305,7 +1348,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
           <div className="canvas-menu-wrap">
             <button
               type="button"
-              className="text-btn"
+              className="text-btn btn-with-icon"
               aria-haspopup="menu"
               aria-expanded={exportMenuOpen}
               onClick={() => {
@@ -1313,6 +1356,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                 setMoreMenuOpen(false)
               }}
             >
+              <IconDownload size={13} />
               <span>导出</span>
               <span className="menu-caret" aria-hidden="true">
                 ▾
@@ -1329,7 +1373,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                     void handleExport('PNG')
                   }}
                 >
-                  {exporting === 'PNG' ? '导出中…' : '导出 PNG'}
+                  <IconDownload size={13} />
+                  <span>{exporting === 'PNG' ? '导出中…' : '导出 PNG'}</span>
                 </button>
                 <button
                   type="button"
@@ -1340,7 +1385,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                     void handleExport('MD')
                   }}
                 >
-                  {exporting === 'MD' ? '导出中…' : '导出 MD'}
+                  <IconDownload size={13} />
+                  <span>{exporting === 'MD' ? '导出中…' : '导出 MD'}</span>
                 </button>
               </div>
             )}
@@ -1348,16 +1394,17 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
           <div className="canvas-menu-wrap">
             <button
               type="button"
-              className="text-btn"
+              className="text-btn btn-icon-only"
               aria-haspopup="menu"
               aria-expanded={moreMenuOpen}
+              aria-label="更多操作"
               title="更多操作"
               onClick={() => {
                 setMoreMenuOpen((v) => !v)
                 setExportMenuOpen(false)
               }}
             >
-              ⋯
+              <IconMore size={14} />
             </button>
             {moreMenuOpen && (
               <div className="canvas-menu" role="menu" aria-label="更多操作">
@@ -1370,7 +1417,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                     undo()
                   }}
                 >
-                  撤销
+                  <IconUndo size={13} />
+                  <span>撤销</span>
                 </button>
                 <button
                   type="button"
@@ -1381,7 +1429,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                     redo()
                   }}
                 >
-                  重做
+                  <IconRedo size={13} />
+                  <span>重做</span>
                 </button>
                 <button
                   type="button"
@@ -1391,7 +1440,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                     fitToView()
                   }}
                 >
-                  适应视图
+                  <IconFitView size={13} />
+                  <span>适应视图</span>
                 </button>
               </div>
             )}
@@ -1531,6 +1581,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
       )}
 
       {inspectorSlot != null &&
+        selectedNode != null &&
         createPortal(
           <NodeInspector
             mindmapId={mindmapId}

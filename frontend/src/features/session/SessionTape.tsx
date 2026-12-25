@@ -175,10 +175,10 @@ export function SessionTape({
         <button
           type="button"
           className="tape-head"
-          title={sessionId == null ? '尚无会话记录' : '打开会话视图'}
-          disabled={sessionId == null}
+          title={sessionId == null ? '打开时间线' : '打开时间线视图'}
           onClick={() => {
             if (sessionId != null) onOpenSession?.(sessionId)
+            else onStartSession?.()
           }}
         >
           <b>本次会话</b>
@@ -210,10 +210,7 @@ export function SessionTape({
             </button>
           ) : sessionId == null ? (
             <div className="tape-empty">
-              <span>尚无会话记录</span>
-              <button type="button" className="tape-start-btn" onClick={() => onStartSession?.()}>
-                开始会话
-              </button>
+              <span>暂无记录，在右侧随手记一句即可开始</span>
             </div>
           ) : (
             <span className="tape-collapsed-hint">本次会话暂无记录</span>
@@ -223,10 +220,7 @@ export function SessionTape({
         <div className="tape-list" ref={listRef}>
         {sessionId == null ? (
           <div className="tape-empty">
-            <span>尚无会话记录</span>
-            <button type="button" className="tape-start-btn" onClick={() => onStartSession?.()}>
-              开始会话
-            </button>
+            <span>暂无记录，在右侧随手记一句即可开始</span>
           </div>
         ) : error != null ? (
           <div className="tape-empty">

@@ -11,7 +11,10 @@ import { downloadBase64File } from '../../utils/download'
 import { arrayBufferToBase64, BACKUP_ACCEPT, formatRestoreSummary, readFileAsArrayBuffer } from '../../utils/backupImport'
 import {
   IconArchive,
+  IconCheck,
   IconClose,
+  IconCopy,
+  IconDownload,
   IconMcp,
   IconMonitor,
   IconMoon,
@@ -19,6 +22,8 @@ import {
   IconSearch,
   IconSettings,
   IconSun,
+  IconTrash,
+  IconUpload,
 } from '../../components/Icons'
 import './settings.css'
 
@@ -392,7 +397,8 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                         onClick={() => void clearRepo()}
                         disabled={saving || !settings?.defaultRepoPath}
                       >
-                        清除
+                        <IconTrash size={13} />
+                        <span>清除</span>
                       </button>
                     </div>
                   </div>
@@ -458,7 +464,17 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                   <div className="settings-mcp-head">
                     <span>MCP 配置 JSON</span>
                     <button type="button" className="settings-copy-btn" onClick={() => void copyText(buildMcpConfigJson(agentSetup), 'config')}>
-                      {copiedTarget === 'config' ? '已复制' : '一键复制配置'}
+                      {copiedTarget === 'config' ? (
+                        <>
+                          <IconCheck size={13} />
+                          <span>已复制</span>
+                        </>
+                      ) : (
+                        <>
+                          <IconCopy size={13} />
+                          <span>一键复制配置</span>
+                        </>
+                      )}
                     </button>
                   </div>
                   <pre className="settings-code">
@@ -470,7 +486,17 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                   <div className="settings-mcp-head">
                     <span>精简 Agent 协作规则</span>
                     <button type="button" className="settings-copy-btn" onClick={() => void copyText(agentSetup.ruleTemplate, 'rule')}>
-                      {copiedTarget === 'rule' ? '已复制' : '一键复制协作规则'}
+                      {copiedTarget === 'rule' ? (
+                        <>
+                          <IconCheck size={13} />
+                          <span>已复制</span>
+                        </>
+                      ) : (
+                        <>
+                          <IconCopy size={13} />
+                          <span>一键复制协作规则</span>
+                        </>
+                      )}
                     </button>
                   </div>
                   <pre className="settings-code">
@@ -490,7 +516,8 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                       <span>将全部项目、导图、会话与记录打包为本地 zip 文件。</span>
                     </div>
                     <button type="button" className="settings-btn-primary" onClick={() => void handleBackup()} disabled={backingUp}>
-                      {backingUp ? '导出中…' : '导出全量备份'}
+                      <IconDownload size={14} />
+                      <span>{backingUp ? '导出中…' : '导出全量备份'}</span>
                     </button>
                   </div>
                   {backupError && (
@@ -513,7 +540,8 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                         hidden
                       />
                       <button type="button" className="settings-btn" onClick={() => fileInputRef.current?.click()} disabled={restoring}>
-                        {restoring ? '恢复中…' : '导入备份恢复'}
+                        <IconUpload size={14} />
+                        <span>{restoring ? '恢复中…' : '导入备份恢复'}</span>
                       </button>
                       {restoreResult && (
                         <button type="button" className="settings-btn" onClick={() => window.location.reload()}>

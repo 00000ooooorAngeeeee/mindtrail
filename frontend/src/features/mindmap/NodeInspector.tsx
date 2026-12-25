@@ -9,6 +9,15 @@ import { getNodeLinks } from '../../api/linkage'
 import { getSession } from '../../api/sessions'
 import { ENTRY_TYPE_LABELS, type Entry, type LinkedEntry } from '../../api/types'
 import { QuickRecordBar, type QuickRecordInput, type QuickRecordResult } from '../../components/QuickRecordBar'
+import {
+  IconCheck,
+  IconClose,
+  IconCrosshair,
+  IconLink,
+  IconPalette,
+  IconPlus,
+  IconTrash,
+} from '../../components/Icons'
 import type { MindmapNode, MindmapNodeStyle } from './content'
 import { NODE_COLORS } from './nodeStyle'
 import { formatUpdatedAt, nodeDisplayText } from './nodeCard'
@@ -138,10 +147,10 @@ export function NodeInspector({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setStyleOpen(false)
     }
-    document.addEventListener('mousedown', onDown)
+    document.addEventListener('mousedown', onDown, true)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('mousedown', onDown, true)
       document.removeEventListener('keydown', onKey)
     }
   }, [styleOpen])
@@ -248,7 +257,8 @@ export function NodeInspector({
                 <span>待确认 AI 新枝</span>
                 {onConfirmAllDrafts && (
                   <button type="button" className="insp-inline-btn" onClick={onConfirmAllDrafts}>
-                    全部确认
+                    <IconCheck size={12} />
+                    <span>全部确认</span>
                   </button>
                 )}
               </div>
@@ -271,7 +281,8 @@ export function NodeInspector({
 
           {onAddRootNode && (
             <button type="button" className="insp-primary-action" onClick={onAddRootNode}>
-              ＋ 新建节点
+              <IconPlus size={13} />
+              <span>新建节点</span>
             </button>
           )}
 
@@ -409,7 +420,17 @@ export function NodeInspector({
                 className="insp-inline-btn"
                 onClick={() => setLinkPickerOpen((v) => !v)}
               >
-                {linkPickerOpen ? '完成' : '＋ 关联'}
+                {linkPickerOpen ? (
+                  <>
+                    <IconCheck size={12} />
+                    <span>完成</span>
+                  </>
+                ) : (
+                  <>
+                    <IconLink size={12} />
+                    <span>关联</span>
+                  </>
+                )}
               </button>
             )}
             <span className="count">{linkCount}</span>
@@ -486,7 +507,7 @@ export function NodeInspector({
                   aria-label="解除此条挂接"
                   onClick={() => void onToggleEntryLink(entry.entryId, false)}
                 >
-                  ×
+                  <IconClose size={12} />
                 </button>
               )}
             </div>
@@ -494,18 +515,26 @@ export function NodeInspector({
         )}
 
         <div className="insp-foot">
-          <button type="button" className="insp-btn" onClick={onLocate}>
-            在地图中定位
+          <button
+            type="button"
+            className="insp-icon-btn"
+            title="在地图中定位"
+            aria-label="在地图中定位"
+            onClick={onLocate}
+          >
+            <IconCrosshair size={15} />
           </button>
           <div className="insp-style-wrap" ref={styleWrapRef}>
             <button
               type="button"
-              className={`insp-btn${styleOpen ? ' active' : ''}`}
+              className={`insp-icon-btn${styleOpen ? ' active' : ''}`}
+              title="样式"
+              aria-label="样式"
               aria-haspopup="dialog"
               aria-expanded={styleOpen}
               onClick={() => setStyleOpen((v) => !v)}
             >
-              样式
+              <IconPalette size={15} />
             </button>
             {styleOpen && (
               <div className="insp-style-pop mm-style-panel" role="group" aria-label="节点外观">
@@ -538,19 +567,26 @@ export function NodeInspector({
             )}
           </div>
           {onAddChild && (
-            <button type="button" className="insp-btn" onClick={onAddChild}>
-              ＋ 子节点
+            <button
+              type="button"
+              className="insp-icon-btn"
+              title="新建子节点"
+              aria-label="新建子节点"
+              onClick={onAddChild}
+            >
+              <IconPlus size={15} />
             </button>
           )}
           {onDeleteNode && (
             <button
               type="button"
-              className="insp-btn danger"
+              className="insp-icon-btn danger"
               onClick={onDeleteNode}
               disabled={isRoot}
               title={isRoot ? '根节点不可删除' : '删除节点'}
+              aria-label="删除节点"
             >
-              删除
+              <IconTrash size={15} />
             </button>
           )}
         </div>

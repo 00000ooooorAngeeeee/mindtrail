@@ -30,6 +30,10 @@ vi.mock('./features/mindmap/MindMapEditor', async () => {
         addNode: vi.fn(),
         linkEntryToSelected: vi.fn(async () => '过程记录'),
       }))
+      const [hasSelectedNode, setHasSelectedNode] = React.useState(false)
+      React.useEffect(() => {
+        setHasSelectedNode(false)
+      }, [props.mindmapId])
       React.useEffect(() => {
         props.onViewState?.({
           nodeCount: 6,
@@ -37,13 +41,30 @@ vi.mock('./features/mindmap/MindMapEditor', async () => {
           saving: false,
           entryCount: 5,
           sessionId: 5,
+          hasSelectedNode,
         })
         // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [props.mindmapId])
+      }, [props.mindmapId, hasSelectedNode])
       return React.createElement(
         'div',
         { 'data-testid': 'mm-editor' },
         `导图编辑器 #${props.mindmapId}`,
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => setHasSelectedNode(true),
+          },
+          '模拟选中节点',
+        ),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => setHasSelectedNode(false),
+          },
+          '模拟点击空白',
+        ),
         props.onQuickRecord
           ? React.createElement(
               'button',
@@ -243,12 +264,20 @@ describe('App 壳层（路线A精修版）', () => {
     expect(screen.getByText('思迹')).toBeInTheDocument()
   })
 
-  it('有工作区和导图时启动自动直达三栏导图工作台', async () => {
+  it('有工作区和导图时默认隐藏右侧检视栏，选中节点展开、点空白隐藏', async () => {
     const { container } = render(<App />)
     await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
-    expect(container.querySelector('.inspector')).toBeTruthy()
-    expect(container.querySelector('.body.flat')).toBeFalsy()
+    expect(container.querySelector('.inspector')).toBeFalsy()
+    expect(container.querySelector('.body.flat')).toBeTruthy()
     await waitFor(() => expect(screen.getByText('6 个节点 · 5 条记录')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '模拟选中节点' }))
+    await waitFor(() => expect(container.querySelector('.inspector')).toBeTruthy())
+    expect(container.querySelector('.body.flat')).toBeFalsy()
+
+    fireEvent.click(screen.getByRole('button', { name: '模拟点击空白' }))
+    await waitFor(() => expect(container.querySelector('.inspector')).toBeFalsy())
+    expect(container.querySelector('.body.flat')).toBeTruthy()
   })
 
   it('切换项目绝不串开上一个项目的导图（loadedWsId 守卫）', async () => {
@@ -325,7 +354,8 @@ describe('App 壳层（路线A精修版）', () => {
     expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #10')
 
     // 进入时间线再点 Logo 返回主画布
-    fireEvent.click(screen.getByRole('button', { name: '时间线' }))
+    const sideNav = screen.getByRole('navigation', { name: '快捷入口' })
+    fireEvent.click(within(sideNav).getByRole('button', { name: '时间线' }))
     await waitFor(() => expect(screen.getByTestId('session-view')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '思迹返回画布' }))
     await waitFor(() => expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #10'))
@@ -361,6 +391,8 @@ describe('App 壳层（路线A精修版）', () => {
     fireEvent.change(input, { target: { value: '新项目' } })
     fireEvent.submit(input.closest('form')!)
     await waitFor(() => expect(createWorkspaceMock).toHaveBeenCalledWith('新项目'))
+    // 新建项目后自动创建第一张「主导图」并直达画布
+    await waitFor(() => expect(createMindmapMock).toHaveBeenCalledWith(3, '主导图'))
   })
 
   it('顶部面包屑导图切换器支持切换导图与内联新建导图', async () => {
@@ -381,17 +413,36 @@ describe('App 壳层（路线A精修版）', () => {
     await waitFor(() => expect(createMindmapMock).toHaveBeenCalledWith(1, '新导图'))
   })
 
-  it('侧栏导航「时间线」「AI 接入」与 ←/→ 历史栈前进后退联动', async () => {
+  it('侧栏导航「时间线」、顶部 [画布|时间线] 切换器、面包屑返回画布与 ←/→ 历史栈联动', async () => {
     const { container } = render(<App />)
     await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: '时间线' }))
+    const headerSwitch = screen.getByRole('navigation', { name: '切换画布与时间线' })
+    const wsRight = headerSwitch.closest('.ws-right') as HTMLElement
+    const addNodeBtn = within(wsRight).getByRole('button', { name: '新建节点' })
+    expect(addNodeBtn.compareDocumentPosition(headerSwitch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wsRight.lastElementChild).toBe(headerSwitch)
+    expect(within(headerSwitch).getByRole('button', { name: '画布' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: '时间线', pressed: false }))
     await waitFor(() => expect(screen.getByTestId('session-view')).toBeInTheDocument())
+    expect(within(headerSwitch).getByRole('button', { name: '时间线' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(wsRight).queryByRole('button', { name: '新建节点' })).not.toBeInTheDocument()
+    expect(wsRight.lastElementChild).toBe(headerSwitch)
     expect(container.querySelector('.session-tabs')).toBeFalsy()
     expect(container.querySelector('.session-view-wrap')).toBeTruthy()
     expect(container.querySelector('.session-composer-wrap')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '返回画布' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('7 条记录')).toBeInTheDocument())
+
+    // 点击顶部切换器「画布」立即回到导图画布
+    fireEvent.click(within(headerSwitch).getByRole('button', { name: '画布' }))
+    await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
+
+    // 再次进入时间线，验证面包屑项目名也可一键回画布
+    fireEvent.click(within(headerSwitch).getByRole('button', { name: '时间线' }))
+    await waitFor(() => expect(screen.getByTestId('session-view')).toBeInTheDocument())
+    fireEvent.click(screen.getByTitle('返回「项目A」画布'))
+    await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: 'AI 接入' }))
     await waitFor(() => expect(screen.getByTestId('settings-panel')).toHaveTextContent('设置弹窗·MCP'))
@@ -399,11 +450,8 @@ describe('App 壳层（路线A精修版）', () => {
     await waitFor(() => expect(screen.queryByTestId('settings-panel')).not.toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: '后退' }))
-    await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '前进' }))
     await waitFor(() => expect(screen.getByTestId('session-view')).toBeInTheDocument())
-
-    fireEvent.click(screen.getByRole('button', { name: '返回画布' }))
+    fireEvent.click(screen.getByRole('button', { name: '前进' }))
     await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
   })
 
@@ -450,5 +498,45 @@ describe('App 壳层（路线A精修版）', () => {
     await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: '模拟检视栏记录' }))
     await waitFor(() => expect(addEntryMock).toHaveBeenCalledWith(5, { type: 'action', contentMd: '先净化，再修复' }))
+  })
+
+  it('工作区无会话时直接快速记录，后台静默创建记录流并写入条目', async () => {
+    listSessionsMock.mockResolvedValue([])
+    createSessionMock.mockResolvedValue({ ...session, id: 66, title: '项目A · 记录流' })
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '模拟检视栏记录' }))
+    await waitFor(() => expect(createSessionMock).toHaveBeenCalledWith(1, { title: '项目A · 记录流' }))
+    await waitFor(() => expect(addEntryMock).toHaveBeenCalledWith(66, { type: 'action', contentMd: '先净化，再修复' }))
+  })
+
+  it('有多张导图时在 A 导图内删除 A 立即跳到 B，点击撤销切回 A', async () => {
+    listMindmapsMock.mockResolvedValue([mindmap, mindmap2])
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #10'))
+
+    fireEvent.click(screen.getByRole('button', { name: /^导图A/ }))
+    const dialog = await screen.findByRole('dialog', { name: '切换或新建导图' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除 导图A' }))
+
+    await waitFor(() => expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #11'))
+    fireEvent.click(await screen.findByRole('button', { name: '撤销' }))
+    await waitFor(() => expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #10'))
+  })
+
+  it('点击阻止 mousedown 冒泡的画布区域（模拟 d3-zoom）也能立即关闭顶部切换浮层', async () => {
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: /^导图A/ }))
+    expect(await screen.findByRole('dialog', { name: '切换或新建导图' })).toBeInTheDocument()
+
+    const canvasEl = screen.getByTestId('mm-editor')
+    const stopPropagation = (e: MouseEvent) => e.stopPropagation()
+    canvasEl.addEventListener('mousedown', stopPropagation)
+    fireEvent.mouseDown(canvasEl)
+    canvasEl.removeEventListener('mousedown', stopPropagation)
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '切换或新建导图' })).not.toBeInTheDocument())
   })
 })

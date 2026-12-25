@@ -271,6 +271,11 @@ export default function App() {
         ? 'session'
         : 'overview'
 
+  const showInspector = view === 'mindmap' && Boolean(mindmapView?.hasSelectedNode)
+  useEffect(() => {
+    if (!showInspector) setDrawerInspectorOpen(false)
+  }, [showInspector])
+
   /** 本次会话：当前打开 > 最近打开 > 工作区最新会话（「本次会话」纸张带、快速记录与时间线入口共用）。 */
   const currentSessionId =
     (showSessionView ? activeSessionId : null) ??
@@ -430,6 +435,20 @@ export default function App() {
     [workspaces],
   )
 
+  /** 零门槛隐形记录流：存在活跃会话则直接复用，否则静默新建一条默认记录流。 */
+  const ensureActiveSession = useCallback(async (): Promise<number | null> => {
+    if (!open) return null
+    const existing =
+      (currentSession && currentSession.status === 'active' ? currentSession : null) ??
+      sessions.find((s) => s.status === 'active') ??
+      null
+    if (existing) return existing.id
+    const created = await createSession(open.id, { title: `${open.name} · 记录流` })
+    setLastSessionId(created.id)
+    void index.reloadSessions()
+    return created.id
+  }, [open, currentSession, sessions, index])
+
   const handleOpenTimeline = useCallback(() => {
     if (!open) return
     setDrawerSidebarOpen(false)
@@ -437,12 +456,10 @@ export default function App() {
       openSession(currentSessionId)
       return
     }
-    autoOpenedMmForWsRef.current = open.id
-    setOpenMindmapId(null)
-    setSettingsOpen(false)
-    closeSessionView()
-    requestSwitcher('session')
-  }, [open, currentSessionId, openSession, closeSessionView, requestSwitcher])
+    void ensureActiveSession().then((sid) => {
+      if (sid != null) openSession(sid)
+    })
+  }, [open, currentSessionId, openSession, ensureActiveSession])
 
   const handleOpenSettings = useCallback(() => {
     setDrawerSidebarOpen(false)
@@ -488,7 +505,6 @@ export default function App() {
     if (created) {
       autoOpenedMmForWsRef.current = created.id
       setOpen(created)
-      setOpenMindmapId(null)
       setSettingsOpen(false)
       setMindmapHighlight(null)
       closeSessionView()
@@ -496,6 +512,12 @@ export default function App() {
       setLastSessionId(null)
       setMindmapView(null)
       setDrawerSidebarOpen(false)
+      try {
+        const mm = await createMindmap(created.id, '主导图')
+        setOpenMindmapId(mm.id)
+      } catch {
+        setOpenMindmapId(null)
+      }
     }
   }
 
@@ -582,6 +604,8 @@ export default function App() {
   }
 
   const deleteMindmapAction = (m: Mindmap) => {
+    const wasCurrent = openMindmapId === m.id
+    const nextTarget = mindmaps.find((x) => x.id !== m.id) ?? null
     deleteWithUndo({
       label: `导图「${m.name}」`,
       performDelete: async () => {
@@ -592,15 +616,26 @@ export default function App() {
           return next
         })
         await index.reloadMindmaps()
-        if (openMindmapId === m.id) setOpenMindmapId(null)
+        setOpenMindmapId((cur) => (cur === m.id ? (nextTarget?.id ?? null) : cur))
       },
-      optimisticRemove: () => setPendingMmDelete((prev) => new Set(prev).add(m.id)),
+      optimisticRemove: () => {
+        setPendingMmDelete((prev) => new Set(prev).add(m.id))
+        if (wasCurrent) {
+          setMindmapHighlight(null)
+          setMindmapView(null)
+          setOpenMindmapId(nextTarget ? nextTarget.id : null)
+        }
+      },
       optimisticRestore: () => {
         setPendingMmDelete((prev) => {
           const next = new Set(prev)
           next.delete(m.id)
           return next
         })
+        if (wasCurrent) {
+          setMindmapView(null)
+          setOpenMindmapId(m.id)
+        }
         void index.reloadMindmaps()
       },
     })
@@ -621,6 +656,8 @@ export default function App() {
   }
 
   const deleteSessionAction = (s: Session) => {
+    const wasCurrent = activeSessionId === s.id
+    const nextSession = sessions.find((x) => x.id !== s.id) ?? null
     deleteWithUndo({
       label: `会话「${s.title}」`,
       performDelete: async () => {
@@ -631,20 +668,30 @@ export default function App() {
           return next
         })
         await index.reloadSessions()
-        if (activeSessionId === s.id) {
-          closeSessionView()
-          setActiveSessionId(null)
-        }
-        if (lastSessionId === s.id) setLastSessionId(null)
+        setActiveSessionId((cur) => (cur === s.id ? (nextSession?.id ?? null) : cur))
+        setLastSessionId((cur) => (cur === s.id ? (nextSession?.id ?? null) : cur))
         if (currentSessionId === s.id) setSessionEntryCount(0)
       },
-      optimisticRemove: () => setPendingSsDelete((prev) => new Set(prev).add(s.id)),
+      optimisticRemove: () => {
+        setPendingSsDelete((prev) => new Set(prev).add(s.id))
+        if (wasCurrent) {
+          if (nextSession) {
+            openSession(nextSession.id)
+          } else {
+            closeSessionView()
+            setActiveSessionId(null)
+          }
+        }
+        if (lastSessionId === s.id) setLastSessionId(nextSession?.id ?? null)
+      },
       optimisticRestore: () => {
         setPendingSsDelete((prev) => {
           const next = new Set(prev)
           next.delete(s.id)
           return next
         })
+        if (wasCurrent) openSession(s.id)
+        else if (lastSessionId === s.id) setLastSessionId(s.id)
         void index.reloadSessions()
       },
     })
@@ -654,11 +701,13 @@ export default function App() {
 
   const handleRecord = useCallback(
     async ({ type, contentMd }: QuickRecordInput): Promise<QuickRecordResult> => {
-      if (currentSessionId == null) {
-        return { ok: false, message: '先开始一次会话后才能记录' }
+      if (!open) {
+        return { ok: false, message: '先选择一个项目' }
       }
       try {
-        const entry = await addEntry(currentSessionId, { type, contentMd })
+        const sid = await ensureActiveSession()
+        if (sid == null) return { ok: false, message: '无法创建记录流' }
+        const entry = await addEntry(sid, { type, contentMd })
         let nodeText: string | null = null
         if (openMindmapId != null && mmRef.current) {
           nodeText = await mmRef.current.linkEntryToSelected(entry.id)
@@ -670,14 +719,10 @@ export default function App() {
         return { ok: false, message: e instanceof Error ? e.message : '记录失败' }
       }
     },
-    [currentSessionId, openMindmapId, index],
+    [open, ensureActiveSession, openMindmapId, index],
   )
 
-  const captureDisabledReason = !open
-    ? '先选择一个工作区'
-    : currentSessionId == null
-      ? '先开始一次会话后才能记录'
-      : null
+  const captureDisabledReason = !open ? '先选择一个项目' : null
 
   const handleMindmapViewState = useCallback((s: MindMapViewState) => {
     setMindmapView((prev) =>
@@ -686,7 +731,8 @@ export default function App() {
       prev.dirty === s.dirty &&
       prev.saving === s.saving &&
       prev.entryCount === s.entryCount &&
-      prev.sessionId === s.sessionId
+      prev.sessionId === s.sessionId &&
+      prev.hasSelectedNode === s.hasSelectedNode
         ? prev
         : s,
     )
@@ -734,7 +780,7 @@ export default function App() {
           />
         )}
 
-        <div className={`body${view === 'mindmap' ? '' : ' flat'}`}>
+        <div className={`body${showInspector ? '' : ' flat'}`}>
           <Sidebar
             workspaces={visibleWorkspaces}
             currentWorkspace={open}
@@ -775,15 +821,20 @@ export default function App() {
               repoBranch={index.branch}
               commits={index.commits}
               onOpenTimeline={handleOpenTimeline}
+              onOpenCanvas={handleGoHome}
               onCloseSession={handleGoHome}
               onToggleSidebarDrawer={() => {
                 setDrawerInspectorOpen(false)
                 setDrawerSidebarOpen((v) => !v)
               }}
-              onToggleInspectorDrawer={() => {
-                setDrawerSidebarOpen(false)
-                setDrawerInspectorOpen((v) => !v)
-              }}
+              onToggleInspectorDrawer={
+                showInspector
+                  ? () => {
+                      setDrawerSidebarOpen(false)
+                      setDrawerInspectorOpen((v) => !v)
+                    }
+                  : undefined
+              }
               mindmaps={mindmaps}
               currentMindmapId={openMindmapId}
               onSelectMindmap={handleOpenMindmap}
@@ -810,7 +861,7 @@ export default function App() {
                 repoPath={open?.repoPath ?? null}
                 onOpenEntry={handleOpenSessionEntry}
                 onOpenSession={(sessionId) => openSession(sessionId)}
-                onStartSession={() => requestSwitcher('session')}
+                onStartSession={handleOpenTimeline}
                 onViewState={handleMindmapViewState}
                 onQuickRecord={handleRecord}
                 quickRecordDisabledReason={captureDisabledReason}
@@ -859,7 +910,7 @@ export default function App() {
             )}
           </main>
 
-          {view === 'mindmap' && <aside className="inspector" ref={setInspectorSlot} aria-label="节点详情" />}
+          {showInspector && <aside className="inspector" ref={setInspectorSlot} aria-label="节点详情" />}
         </div>
 
         <StatusPill />

@@ -11,14 +11,18 @@ import {
   IconActiveGrid,
   IconArrowLeft,
   IconArrowRight,
+  IconCheck,
   IconMcp,
   IconMore,
+  IconPencil,
+  IconPin,
   IconPlus,
   IconSearch,
   IconSettings,
   IconSidebarToggle,
   IconSort,
   IconTimeline,
+  IconTrash,
 } from '../../components/Icons'
 import { focusLeftEditor } from '../../utils/renameBlur'
 import { formatRelativeAge, partitionWorkspaces, type SidebarSortMode } from './sidebarState'
@@ -140,15 +144,18 @@ export function Sidebar(props: SidebarProps) {
     const items: ContextMenuItem[] = [
       {
         label: isPinned ? '取消固定' : '固定到顶部',
+        icon: <IconPin size={14} />,
         onClick: () => props.onTogglePinWorkspace(ws.id),
       },
       {
         label: '重命名',
+        icon: <IconPencil size={14} />,
         onClick: () => startRename(ws),
       },
       { type: 'divider' },
       {
         label: '删除项目',
+        icon: <IconTrash size={14} />,
         danger: true,
         onClick: () => props.onDeleteWorkspace(ws),
       },
@@ -178,8 +185,14 @@ export function Sidebar(props: SidebarProps) {
               autoFocus
               aria-label="重命名项目"
             />
-            <button type="button" className="row-tool" onClick={() => void submitRename()}>
-              保存
+            <button
+              type="button"
+              className="row-tool row-tool-icon"
+              title="保存"
+              aria-label="保存项目名称"
+              onClick={() => void submitRename()}
+            >
+              <IconCheck size={13} />
             </button>
           </span>
         </div>

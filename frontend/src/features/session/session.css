@@ -166,6 +166,13 @@
   white-space: nowrap;
 }
 
+.session-view .text-btn.btn-with-icon,
+.session-view .primary-btn.btn-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .session-view .primary-btn:hover {
   border-color: var(--accent-hover);
   background: var(--accent-hover);
@@ -362,9 +369,21 @@
   cursor: pointer;
 }
 
+.entry-actions button.entry-icon-btn {
+  width: 24px;
+  padding: 0;
+  justify-content: center;
+}
+
 .entry-actions button:hover {
   background: var(--surface-2);
   color: var(--ink);
+}
+
+.modal-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .entry-actions button.danger:hover {

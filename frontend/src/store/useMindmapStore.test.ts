@@ -80,16 +80,18 @@ describe('useMindmapStore 方案A 节点摘句/标签/同级新建与自动编�
     useMindmapStore.setState({ content: null, history: { past: [], future: [] }, editingNodeId: null })
   })
 
-  it('addChild 与 addSibling 新建节点后自动选中并进入 editingNodeId', () => {
+  it('addChild 与 addSibling 使用默认标题并选中，不强制进入编辑态以便直接拖拽', () => {
     useMindmapStore.getState().addChild('n2')
     const afterChild = useMindmapStore.getState()
-    expect(afterChild.editingNodeId).toBe('n3')
+    expect(afterChild.editingNodeId).toBeNull()
     expect(afterChild.selectedIds).toEqual(['n3'])
+    expect(afterChild.content?.nodes.n3.text).toBe('新节点')
 
     useMindmapStore.getState().addSibling('n2')
     const afterSib = useMindmapStore.getState()
-    expect(afterSib.editingNodeId).toBe('n4')
+    expect(afterSib.editingNodeId).toBeNull()
     expect(afterSib.content?.nodes.n4.parentId).toBe('n1')
+    expect(afterSib.content?.nodes.n4.text).toBe('新节点')
   })
 
   it('updateNote / updateTags 走统一 apply 支持撤销还原', () => {

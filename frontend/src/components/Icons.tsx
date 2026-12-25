@@ -250,3 +250,141 @@ export function IconClose({ size = 16, ...props }: IconProps) {
     </svg>
   )
 }
+
+export function IconPencil({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M11.4 2.4a1.6 1.6 0 0 1 2.2 2.2L5.8 12.4 2.4 13.6l1.2-3.4 7.8-7.8Z" />
+      <path d="m9.8 4 2.2 2.2" />
+    </svg>
+  )
+}
+
+export function IconTrash({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2.6 4.4h10.8" />
+      <path d="M5.8 4.4V3a1 1 0 0 1 1-1h2.4a1 1 0 0 1 1 1v1.4" />
+      <path d="M4 4.4l.7 8.4a1.2 1.2 0 0 0 1.2 1.1h4.2a1.2 1.2 0 0 0 1.2-1.1l.7-8.4" />
+      <path d="M6.6 7.2v4M9.4 7.2v4" />
+    </svg>
+  )
+}
+
+export function IconCheck({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m3 8.4 3.2 3.2L13 4.8" />
+    </svg>
+  )
+}
+
+export function IconCopy({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="5.4" y="5.4" width="8" height="8" rx="1.4" />
+      <path d="M10.6 5.4V3.8a1.4 1.4 0 0 0-1.4-1.4H3.8a1.4 1.4 0 0 0-1.4 1.4v5.4a1.4 1.4 0 0 0 1.4 1.4h1.6" />
+    </svg>
+  )
+}
+
+export function IconDownload({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M8 2.6v7.8M4.8 7.6 8 10.8l3.2-3.2" />
+      <path d="M2.6 12.6h10.8" />
+    </svg>
+  )
+}
+
+export function IconUpload({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M8 10.6V2.8M4.8 5.8 8 2.6l3.2 3.2" />
+      <path d="M2.6 12.6h10.8" />
+    </svg>
+  )
+}
+
+export function IconPin({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m9.6 2.4 4 4-1.8 1.8-.9-.2-2.6 2.6.2 1.8-1.4 1.4-2.5-2.5-2.2 2.2M4.4 6.6 2.6 4.8 4 3.4l1.8.2 2.6-2.6-.2-1.8" transform="translate(0.5 0.5) scale(0.92)" />
+    </svg>
+  )
+}
+
+export function IconLayout({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <rect x="2.2" y="2.4" width="4.4" height="4.4" rx="1" />
+      <rect x="9.4" y="2.4" width="4.4" height="4.4" rx="1" />
+      <rect x="2.2" y="9.2" width="4.4" height="4.4" rx="1" />
+      <rect x="9.4" y="9.2" width="4.4" height="4.4" rx="1" />
+    </svg>
+  )
+}
+
+export function IconCrosshair({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="8" cy="8" r="4.4" />
+      <path d="M8 1.8v2.4M8 11.8v2.4M1.8 8h2.4M11.8 8h2.4" />
+      <circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+export function IconUnlink({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m6.4 9.6-1.2 1.2a2.4 2.4 0 0 1-3.4-3.4l1.8-1.8a2.4 2.4 0 0 1 3.4 0" />
+      <path d="m9.6 6.4 1.2-1.2a2.4 2.4 0 0 1 3.4 3.4l-1.8 1.8a2.4 2.4 0 0 1-3.4 0" />
+      <path d="m2.4 2.4 11.2 11.2" />
+    </svg>
+  )
+}
+
+export function IconUndo({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M5.4 3.2 2.4 6.2l3 3" />
+      <path d="M2.6 6.2h6.8a4 4 0 1 1 0 8H6.8" />
+    </svg>
+  )
+}
+
+export function IconRedo({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="m10.6 3.2 3 3-3 3" />
+      <path d="M13.4 6.2H6.6a4 4 0 1 0 0 8h2.6" />
+    </svg>
+  )
+}
+
+export function IconFitView({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M2.4 5.8V3.6a1.2 1.2 0 0 1 1.2-1.2h2.2M10.2 2.4h2.2a1.2 1.2 0 0 1 1.2 1.2v2.2M13.6 10.2v2.2a1.2 1.2 0 0 1-1.2 1.2h-2.2M5.8 13.6H3.6a1.2 1.2 0 0 1-1.2-1.2v-2.2" />
+      <rect x="5.6" y="5.6" width="4.8" height="4.8" rx=".8" />
+    </svg>
+  )
+}
+
+export function IconCornerUpLeft({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M6.4 3.4 2.8 7l3.6 3.6" />
+      <path d="M3 7h7.2a3 3 0 0 1 3 3v3" />
+    </svg>
+  )
+}
+
+export function IconBookmark({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M4 2.6h8a1 1 0 0 1 1 1v10l-5-3-5 3v-10a1 1 0 0 1 1-1Z" />
+    </svg>
+  )
+}

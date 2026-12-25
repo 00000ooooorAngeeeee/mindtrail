@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { deleteEntry, updateEntry } from '../../api/entries'
+import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
 import { getSessionLinks } from '../../api/linkage'
 import { bindCommits, getCommitDetail, getCommits, getSessionCommits, unbindCommit } from '../../api/git'
-import { exportSessionMarkdown, getSession, updateSession } from '../../api/sessions'
+import { exportSessionMarkdown, getSession } from '../../api/sessions'
+import { IconBookmark, IconDownload } from '../../components/Icons'
 import {
   ENTRY_TYPE_ICONS,
   ENTRY_TYPE_LABELS,
@@ -85,7 +86,7 @@ export function SessionView({
   const highlightHandledRef = useRef(false)
   const highlightRowRef = useRef<HTMLLIElement | null>(null)
 
-  const [completing, setCompleting] = useState(false)
+  const [summarizing, setSummarizing] = useState(false)
   const [summaryDraft, setSummaryDraft] = useState('')
   const [exporting, setExporting] = useState(false)
 
@@ -352,13 +353,17 @@ export function SessionView({
     }
   }
 
-  const handleComplete = async () => {
+  /** 阶段总结：写入一条 review 卡片到时间线，不锁死记录流，可继续记录或随时编辑/删除。 */
+  const handleSaveSummary = async () => {
+    const text = summaryDraft.trim()
+    if (!text) return
     try {
-      await updateSession(sessionId, { status: 'completed', summary: summaryDraft })
-      setCompleting(false)
+      await addEntry(sessionId, { type: 'review', contentMd: text })
+      setSummaryDraft('')
+      setSummarizing(false)
       await load(1)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '结束会话失败')
+      setError(e instanceof Error ? e.message : '保存阶段总结失败')
     }
   }
 
@@ -387,9 +392,9 @@ export function SessionView({
     <section className="session-view">
       {/* 页内工具条（40px，与原型 .canvas-bar 同语言；大标题/返回由 App 工作区头承担） */}
       <div className="session-bar">
-        <span className={`status-badge status-${session.status}`}>{completed ? '已完成' : '进行中'}</span>
+        <span className={`status-badge status-${session.status}`}>{completed ? '历史记录' : '记录中'}</span>
         <span className="session-span">
-          {formatTime(session.startedAt)}–{completed ? formatTime(session.endedAt) : '进行中'} · 条目 {total} 条
+          {formatTime(session.startedAt)}–{completed ? formatTime(session.endedAt) : '持续中'} · 条目 {total} 条
         </span>
         {session.repoPath && (
           <span className="session-repo" title={session.repoPath}>
@@ -397,14 +402,14 @@ export function SessionView({
           </span>
         )}
         <div className="session-bar-right">
-          <button className="text-btn" onClick={() => void handleExportMarkdown()} disabled={exporting}>
-            {exporting ? '导出中…' : '导出 Markdown'}
+          <button type="button" className="text-btn btn-with-icon" onClick={() => void handleExportMarkdown()} disabled={exporting}>
+            <IconDownload size={13} />
+            <span>{exporting ? '导出中…' : '导出 Markdown'}</span>
           </button>
-          {!completed && (
-            <button className="primary-btn" onClick={() => setCompleting(true)}>
-              结束会话
-            </button>
-          )}
+          <button type="button" className="primary-btn btn-with-icon" onClick={() => setSummarizing(true)}>
+            <IconBookmark size={13} />
+            <span>阶段总结</span>
+          </button>
         </div>
       </div>
 
@@ -414,19 +419,19 @@ export function SessionView({
         </p>
       )}
 
-      {completing && (
+      {summarizing && (
         <div className="complete-panel">
           <textarea
-            aria-label="结束总结"
-            placeholder="写一段结束总结（将写入 review 条目）"
+            aria-label="阶段总结"
+            placeholder="写一段阶段总结（将以总结卡片记入时间线，不锁死记录流）"
             value={summaryDraft}
             onChange={(e) => setSummaryDraft(e.target.value)}
           />
           <div className="complete-actions">
-            <button className="primary-btn" onClick={() => void handleComplete()}>
-              确认结束
+            <button type="button" className="primary-btn" disabled={!summaryDraft.trim()} onClick={() => void handleSaveSummary()}>
+              保存总结
             </button>
-            <button className="text-btn" onClick={() => setCompleting(false)}>
+            <button type="button" className="text-btn" onClick={() => setSummarizing(false)}>
               取消
             </button>
           </div>

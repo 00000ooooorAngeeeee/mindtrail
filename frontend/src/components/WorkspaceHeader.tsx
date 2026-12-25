@@ -4,7 +4,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { GitCommit, Mindmap, Session, Workspace } from '../api/types'
 import { commitFirstLine, formatCommitTime, formatSessionDate } from '../features/sidebar/commitTime'
 import { focusLeftEditor } from '../utils/renameBlur'
-import { IconChevronDown } from './Icons'
+import {
+  IconCheck,
+  IconChevronDown,
+  IconMindmap,
+  IconPencil,
+  IconPlus,
+  IconTimeline,
+  IconTrash,
+} from './Icons'
 import './workspace-header.css'
 
 export type ShellView = 'welcome' | 'overview' | 'mindmap' | 'session'
@@ -27,7 +35,9 @@ export interface WorkspaceHeaderProps {
   commits?: GitCommit[]
   /** 浮层底部跳转「时间线」查看完整提交 */
   onOpenTimeline?: () => void
-  /** 会话视图：关闭当前会话标签。 */
+  /** 顶部 `[ 画布 | 时间线 ]` 切换或点击面包屑项目名返回画布 */
+  onOpenCanvas?: () => void
+  /** 会话视图：关闭当前会话标签（兼容旧签名）。 */
   onCloseSession?: () => void
   /** 分屏/窄屏抽屉开关（CSS 仅在对应断点显现）。 */
   onToggleSidebarDrawer?: () => void
@@ -64,6 +74,7 @@ export function WorkspaceHeader({
   repoBranch,
   commits = [],
   onOpenTimeline,
+  onOpenCanvas,
   onCloseSession,
   onToggleSidebarDrawer,
   onToggleInspectorDrawer,
@@ -97,14 +108,14 @@ export function WorkspaceHeader({
   const repoRef = useRef<HTMLDivElement | null>(null)
   const createInputRef = useRef<HTMLInputElement | null>(null)
 
-  // 切换工作区时关闭浮层并重置草稿
+  // 切换工作区或视图时关闭浮层并重置草稿
   useEffect(() => {
     setOpenMenu(null)
     setRepoOpen(false)
     setEditing(null)
     setNewName('')
     setMenuError(null)
-  }, [workspace?.id])
+  }, [workspace?.id, view])
 
   // 外部信号：打开对应浮层并聚焦新建输入框
   useEffect(() => {
@@ -139,10 +150,11 @@ export function WorkspaceHeader({
         }
       }
     }
-    document.addEventListener('mousedown', onPointerDown)
+    // 捕获阶段监听：防止 React Flow 底层 d3-zoom 在画布 mousedown 上调用 stopImmediatePropagation 阻断外部点击收起
+    document.addEventListener('mousedown', onPointerDown, true)
     document.addEventListener('keydown', onKeyDown)
     return () => {
-      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('mousedown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [openMenu, repoOpen, editing])
@@ -228,8 +240,14 @@ export function WorkspaceHeader({
                         autoFocus
                         aria-label="重命名导图"
                       />
-                      <button type="button" onClick={() => void submitRename()}>
-                        保存
+                      <button
+                        type="button"
+                        className="header-icon-btn"
+                        title="保存"
+                        aria-label="保存名称"
+                        onClick={() => void submitRename()}
+                      >
+                        <IconCheck size={13} />
                       </button>
                     </span>
                   ) : (
@@ -251,26 +269,29 @@ export function WorkspaceHeader({
                           {onRenameMindmap && (
                             <button
                               type="button"
+                              className="header-icon-btn"
+                              title="重命名"
                               aria-label={`重命名 ${m.name}`}
                               onClick={() => {
                                 setEditing({ kind: 'mindmap', id: m.id })
                                 setDraft(m.name)
                               }}
                             >
-                              重命名
+                              <IconPencil size={13} />
                             </button>
                           )}
                           {onDeleteMindmap && (
                             <button
                               type="button"
-                              className="danger"
+                              className="header-icon-btn danger"
+                              title="删除"
                               aria-label={`删除 ${m.name}`}
                               onClick={() => {
                                 onDeleteMindmap(m)
                                 setOpenMenu(null)
                               }}
                             >
-                              删除
+                              <IconTrash size={13} />
                             </button>
                           )}
                         </span>
@@ -303,8 +324,14 @@ export function WorkspaceHeader({
                         autoFocus
                         aria-label="重命名会话"
                       />
-                      <button type="button" onClick={() => void submitRename()}>
-                        保存
+                      <button
+                        type="button"
+                        className="header-icon-btn"
+                        title="保存"
+                        aria-label="保存名称"
+                        onClick={() => void submitRename()}
+                      >
+                        <IconCheck size={13} />
                       </button>
                     </span>
                   ) : (
@@ -328,26 +355,29 @@ export function WorkspaceHeader({
                           {onRenameSession && (
                             <button
                               type="button"
+                              className="header-icon-btn"
+                              title="重命名"
                               aria-label={`重命名 ${s.title}`}
                               onClick={() => {
                                 setEditing({ kind: 'session', id: s.id })
                                 setDraft(s.title)
                               }}
                             >
-                              重命名
+                              <IconPencil size={13} />
                             </button>
                           )}
                           {onDeleteSession && (
                             <button
                               type="button"
-                              className="danger"
+                              className="header-icon-btn danger"
+                              title="删除"
                               aria-label={`删除 ${s.title}`}
                               onClick={() => {
                                 onDeleteSession(s)
                                 setOpenMenu(null)
                               }}
                             >
-                              删除
+                              <IconTrash size={13} />
                             </button>
                           )}
                         </span>
@@ -384,7 +414,7 @@ export function WorkspaceHeader({
 
   return (
     <div className={`workspace${isMindmap ? ' is-compact' : ''}`}>
-      <div className="ws-left" ref={switcherRef}>
+      <div className="ws-left">
         {onToggleSidebarDrawer && (
           <button
             type="button"
@@ -398,10 +428,17 @@ export function WorkspaceHeader({
         {hasBreadcrumbSwitcher ? (
           <div className="ws-inline">
             <div className="crumbs">
-              <b title={workspace?.name}>{workspace?.name ?? '未选择工作区'}</b>
+              <button
+                type="button"
+                className="crumb-ws-btn"
+                title={workspace ? `返回「${workspace.name}」画布` : undefined}
+                onClick={() => (onOpenCanvas ?? onCloseSession)?.()}
+              >
+                {workspace?.name ?? '未选择工作区'}
+              </button>
               <span>/</span>
             </div>
-            <div className="header-switcher-anchor">
+            <div className="header-switcher-anchor" ref={switcherRef}>
               <button
                 type="button"
                 className="header-switcher-btn"
@@ -423,7 +460,7 @@ export function WorkspaceHeader({
             {meta && <span className="ws-meta">{meta}</span>}
           </div>
         ) : (
-          <div className="ws-inline header-switcher-anchor">
+          <div className="ws-inline header-switcher-anchor" ref={switcherRef}>
             <h1 className="ws-inline-title">{title}</h1>
             {meta && <span className="ws-meta">{meta}</span>}
             {renderMenu()}
@@ -501,7 +538,7 @@ export function WorkspaceHeader({
         )}
         {view === 'mindmap' && (
           <button className="primary" id="addNodeBtn" type="button" onClick={onNewNode}>
-            <span className="plus">＋</span>
+            <IconPlus size={13} />
             <span>新建节点</span>
           </button>
         )}
@@ -518,14 +555,31 @@ export function WorkspaceHeader({
               }
             }}
           >
-            <span className="plus">＋</span>
+            <IconPlus size={13} />
             <span>新建导图</span>
           </button>
         )}
-        {view === 'session' && onCloseSession && (
-          <button className="chip" type="button" onClick={onCloseSession} title="返回当前项目导图画布">
-            返回画布
-          </button>
+        {workspace && (onOpenCanvas || onOpenTimeline) && (
+          <nav className="ws-view-switch" aria-label="切换画布与时间线">
+            <button
+              type="button"
+              className={`ws-view-btn${isMindmap ? ' active' : ''}`}
+              aria-pressed={isMindmap}
+              onClick={() => (onOpenCanvas ?? onCloseSession)?.()}
+            >
+              <IconMindmap size={13} />
+              <span>画布</span>
+            </button>
+            <button
+              type="button"
+              className={`ws-view-btn${isSession ? ' active' : ''}`}
+              aria-pressed={isSession}
+              onClick={() => onOpenTimeline?.()}
+            >
+              <IconTimeline size={13} />
+              <span>时间线</span>
+            </button>
+          </nav>
         )}
       </div>
     </div>

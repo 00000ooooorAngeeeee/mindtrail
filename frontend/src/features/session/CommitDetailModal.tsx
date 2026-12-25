@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { CommitDiff, GitCommit } from '../../api/types'
 import { getCommitDiff } from '../../api/git'
+import { IconUnlink } from '../../components/Icons'
 
 /**
  * commit 详情弹层（PRD C3.5）：hash、作者、时间、完整 message、变更文件列表 + 解绑入口。
@@ -134,10 +135,11 @@ export function CommitDetailModal({
             )}
 
             <div className="modal-actions">
-              <button className="danger" onClick={onUnbind}>
-                解绑
+              <button type="button" className="danger modal-icon-btn" onClick={onUnbind}>
+                <IconUnlink size={13} />
+                <span>解绑</span>
               </button>
-              <button onClick={onClose}>关闭</button>
+              <button type="button" onClick={onClose}>关闭</button>
             </div>
           </>
         ) : (

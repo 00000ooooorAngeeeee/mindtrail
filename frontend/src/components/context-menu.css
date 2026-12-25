@@ -52,6 +52,21 @@
   cursor: default;
 }
 
+.ctx-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ctx-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
 .ctx-item-label {
   white-space: nowrap;
   overflow: hidden;

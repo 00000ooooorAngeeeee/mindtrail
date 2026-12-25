@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SessionView } from './SessionView'
 import { exportSessionMarkdown, getSession, updateSession } from '../../api/sessions'
-import { deleteEntry, updateEntry } from '../../api/entries'
+import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
 import { bindCommits, getCommitDetail, getCommitDiff, getCommits, getSessionCommits, unbindCommit } from '../../api/git'
 import { MockIntersectionObserver } from '../../test/intersectionObserver'
 import { gitSuggestKey } from './gitTimeline'
@@ -14,6 +14,7 @@ vi.mock('../../api/sessions', () => ({
   exportSessionMarkdown: vi.fn(),
 }))
 vi.mock('../../api/entries', () => ({
+  addEntry: vi.fn(),
   updateEntry: vi.fn(),
   deleteEntry: vi.fn(),
 }))
@@ -29,6 +30,7 @@ vi.mock('../../api/git', () => ({
 const getMock = vi.mocked(getSession)
 const updateSessionMock = vi.mocked(updateSession)
 const exportMock = vi.mocked(exportSessionMarkdown)
+const addEntryMock = vi.mocked(addEntry)
 const updateEntryMock = vi.mocked(updateEntry)
 const deleteEntryMock = vi.mocked(deleteEntry)
 const getCommitsMock = vi.mocked(getCommits)
@@ -74,6 +76,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
   beforeEach(() => {
     getMock.mockReset()
     updateSessionMock.mockReset()
+    addEntryMock.mockReset()
     updateEntryMock.mockReset()
     deleteEntryMock.mockReset()
     getCommitsMock.mockReset()
@@ -99,8 +102,8 @@ describe('SessionView 会话详情页（时间线条目）', () => {
   it('渲染状态徽标、工具条与时间线条目（页内标题/返回按钮已移除，由 App 工作区头承担）', async () => {
     render(<SessionView sessionId={1} />)
 
-    expect(await screen.findByText('进行中')).toBeInTheDocument()
-    // 界面原型 02：SessionView 不再渲染页内大标题与返回按钮（60px 工作区头由 App 统一渲染）
+    expect(await screen.findByText('记录中')).toBeInTheDocument()
+    // 界面原型 02：SessionView 不再渲染页内大标题与返回按钮
     expect(screen.queryByRole('heading', { name: '测试会话' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /返回/ })).not.toBeInTheDocument()
     const list = screen.getByRole('list')
@@ -113,15 +116,16 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     expect(screen.getByText(/条目 2 条/)).toBeInTheDocument()
   })
 
-  it('页内快速记录框已删除（全局 72px .capture 取代），条目主体与操作入口保留', async () => {
+  it('页内快速记录框已删除；卡片保留「图标+节点」并把编辑/删除改为纯图标按钮', async () => {
     render(<SessionView sessionId={1} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
 
-    // 需求：删除页内 .quick-entry-bar / 记录内容输入（Ctrl+E 由 App 全局 handler 处理）
     expect(document.querySelector('.quick-entry-bar')).toBeNull()
     expect(screen.queryByLabelText('记录内容')).not.toBeInTheDocument()
     expect(screen.getByText('完成目标')).toBeInTheDocument()
-    expect(screen.getAllByText('编辑').length).toBe(2)
+    expect(screen.getAllByRole('button', { name: '节点' }).length).toBe(2)
+    expect(screen.getAllByRole('button', { name: '编辑条目' }).length).toBe(2)
+    expect(screen.getAllByRole('button', { name: '删除条目' }).length).toBe(2)
     expect(screen.queryByText('插入')).not.toBeInTheDocument()
   })
 
@@ -139,7 +143,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
       .mockResolvedValueOnce(activeSession())
       .mockResolvedValueOnce({ ...activeSession(), entryTotal: 3, entries: [...(activeSession().entries ?? []), created] })
     const { rerender } = render(<SessionView sessionId={1} refreshSignal={0} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
     expect(getMock).toHaveBeenCalledTimes(1)
 
     rerender(<SessionView sessionId={1} refreshSignal={1} />)
@@ -155,12 +159,12 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     deleteEntryMock.mockResolvedValue(undefined)
     const onCount = vi.fn()
     render(<SessionView sessionId={1} onEntryCountChange={onCount} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
 
     await waitFor(() => expect(onCount).toHaveBeenCalledWith(2))
 
     // 删除条目后条目总数变化 → 再次上报（工作区头 meta 跟随）
-    fireEvent.click(screen.getAllByText('删除')[1])
+    fireEvent.click(screen.getAllByRole('button', { name: '删除条目' })[1])
     await waitFor(() => expect(onCount).toHaveBeenCalledWith(1))
   })
 
@@ -169,7 +173,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getMock.mockResolvedValue(noTotal)
     const onCount = vi.fn()
     render(<SessionView sessionId={1} onEntryCountChange={onCount} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
 
     await waitFor(() => expect(onCount).toHaveBeenCalledWith(2))
   })
@@ -179,7 +183,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     render(<SessionView sessionId={1} onBack={() => {}} />)
     await screen.findByText('报错了')
 
-    fireEvent.click(screen.getAllByText('编辑')[1])
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑条目' })[1])
     fireEvent.change(screen.getByLabelText('编辑内容'), { target: { value: '改后的内容' } })
     fireEvent.click(screen.getByText('保存'))
 
@@ -193,34 +197,33 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     render(<SessionView sessionId={1} onBack={() => {}} />)
     await screen.findByText('报错了')
 
-    fireEvent.click(screen.getAllByText('删除')[1])
+    fireEvent.click(screen.getAllByRole('button', { name: '删除条目' })[1])
 
     await waitFor(() => expect(deleteEntryMock).toHaveBeenCalledWith(12))
   })
 
-  it('结束会话：填写总结确认后置为已完成并重新加载', async () => {
-    const completed: Session = {
+  it('阶段总结：写入 review 条目并刷新，不锁死记录流', async () => {
+    const withSummary: Session = {
       ...activeSession(),
-      status: 'completed',
-      summary: '总结内容',
-      endedAt: '2025-06-01T11:00:00',
       entryTotal: 3,
       entries: [
         ...(activeSession().entries ?? []),
         { id: 13, sessionId: 1, seq: 3, type: 'review', contentMd: '总结内容', tags: [], createdAt: '2025-06-01T11:00:00' },
       ],
     }
-    getMock.mockResolvedValueOnce(activeSession()).mockResolvedValueOnce(completed)
-    updateSessionMock.mockResolvedValue(completed)
+    getMock.mockResolvedValueOnce(activeSession()).mockResolvedValueOnce(withSummary)
+    addEntryMock.mockResolvedValue({ id: 13, sessionId: 1, seq: 3, type: 'review', contentMd: '总结内容', tags: [] })
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
 
-    fireEvent.click(screen.getByText('结束会话'))
-    fireEvent.change(screen.getByLabelText('结束总结'), { target: { value: '总结内容' } })
-    fireEvent.click(screen.getByText('确认结束'))
+    fireEvent.click(screen.getByRole('button', { name: '阶段总结' }))
+    fireEvent.change(screen.getByLabelText('阶段总结'), { target: { value: '总结内容' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存总结' }))
 
-    await waitFor(() => expect(updateSessionMock).toHaveBeenCalledWith(1, { status: 'completed', summary: '总结内容' }))
-    expect(await screen.findByText('已完成')).toBeInTheDocument()
+    await waitFor(() => expect(addEntryMock).toHaveBeenCalledWith(1, { type: 'review', contentMd: '总结内容' }))
+    expect(updateSessionMock).not.toHaveBeenCalled()
+    expect(await screen.findByText('总结内容')).toBeInTheDocument()
+    expect(screen.getByText('记录中')).toBeInTheDocument()
   })
 
   it('无限滚动：哨兵进入视口自动加载下一页（每页 50，无「加载更多」按钮）', async () => {
@@ -251,7 +254,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
 
   it('Ctrl+E 不再由会话页处理（全局快速记录条由 App 统一接管，03 §5）', async () => {
     render(<SessionView sessionId={1} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
 
     fireEvent.keyDown(document, { key: 'e', ctrlKey: true })
 
@@ -263,7 +266,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
 
   it('无仓库会话：不请求 Git 接口也不渲染面板', async () => {
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
 
     expect(getCommitsMock).not.toHaveBeenCalled()
     expect(getSessionCommitsMock).not.toHaveBeenCalled()
@@ -275,7 +278,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getCommitsMock.mockResolvedValueOnce([commit(H1, 'feat: 第一个提交', ['a.txt', 'b.txt']), commit(H2, 'feat: 第二个提交')])
     getSessionCommitsMock.mockResolvedValueOnce([{ entryId: 11, commitHash: H1, repoPath: 'D:/repo' }])
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
 
     fireEvent.click(screen.getByText(/Git 时间线（2 个提交 · 1 未绑定）/))
 
@@ -291,7 +294,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getCommitsMock.mockResolvedValueOnce([])
     getSessionCommitsMock.mockResolvedValueOnce([])
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
 
     fireEvent.click(screen.getByText(/Git 时间线（0 个提交）/))
 
@@ -314,7 +317,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
       return [...hashes]
     })
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
     expect(screen.queryByText(/检测到新提交/)).not.toBeInTheDocument()
 
     // 新提交经 5s 轮询进入未绑定缓冲 → 建议卡片出现（PRD C3.2）
@@ -339,7 +342,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getCommitsMock.mockResolvedValue([commit(H1, 'feat: 提交')])
     getSessionCommitsMock.mockResolvedValue([])
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('进行中')
+    await screen.findByText('记录中')
     await waitFor(() => expect(screen.queryAllByText(/检测到新提交/).length).toBeGreaterThan(0))
 
     fireEvent.click(screen.getByText('忽略'))
@@ -431,7 +434,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     try {
       exportMock.mockResolvedValue('---\nformat: trailmind-session\n---')
       render(<SessionView sessionId={1} onBack={() => {}} />)
-      await screen.findByText('进行中')
+      await screen.findByText('记录中')
 
       fireEvent.click(screen.getByText('导出 Markdown'))
 

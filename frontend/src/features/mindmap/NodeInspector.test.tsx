@@ -75,8 +75,11 @@ describe('NodeInspector 即点即改工作台（方案A）', () => {
     expect(screen.queryByText('标签')).not.toBeInTheDocument()
   })
 
-  it('点击「＋ 关联」展开内联勾选列表并调用 onToggleEntryLink', async () => {
+  it('点击「关联」展开内联勾选列表并调用 onToggleEntryLink；底栏4枚纯图标按钮可触发回调', async () => {
     const onToggleEntryLink = vi.fn()
+    const onLocate = vi.fn()
+    const onAddChild = vi.fn()
+    const onDeleteNode = vi.fn()
     render(
       <NodeInspector
         mindmapId={1}
@@ -85,18 +88,29 @@ describe('NodeInspector 即点即改工作台（方案A）', () => {
         selectedCount={1}
         linkCount={0}
         sessionId={5}
-        onLocate={vi.fn()}
+        onLocate={onLocate}
         onUpdateStyles={vi.fn()}
+        onAddChild={onAddChild}
+        onDeleteNode={onDeleteNode}
         onToggleEntryLink={onToggleEntryLink}
         onOpenEntry={vi.fn()}
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '＋ 关联' }))
+    fireEvent.click(screen.getByRole('button', { name: '关联' }))
     expect(await screen.findByText('保留 Wails')).toBeInTheDocument()
     const checkbox = screen.getByRole('checkbox')
     fireEvent.click(checkbox)
     await waitFor(() => expect(onToggleEntryLink).toHaveBeenCalledWith(11, true))
+
+    // 底栏4枚纯图标按钮（无可见文字，靠 aria-label 与 title 识别）
+    fireEvent.click(screen.getByRole('button', { name: '在地图中定位' }))
+    expect(onLocate).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '新建子节点' }))
+    expect(onAddChild).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '删除节点' }))
+    expect(onDeleteNode).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '样式' })).toBeInTheDocument()
   })
 
   it('未选中节点时展示导图指挥板、待确认 AI 新枝清单与底部快速记录', async () => {

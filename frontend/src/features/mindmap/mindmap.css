@@ -1,5 +1,5 @@
 /* 导图主画布列样式（界面原型 02，scripts/out/ui-spec.md §3-B）：
-   .mm-editor > .canvas-bar(40px) + .stage-wrap > .stage.mm-canvas(ReactFlow) + SessionTape(80px)
+   .mm-editor > .canvas-bar(左上角悬浮胶囊) + .stage-wrap > .stage.mm-canvas(ReactFlow) + SessionTape(80px)
    节点卡片严格按原型 .node（白卡片 / 1px line / 8px 圆角 / shadow / 12px 14px 内边距 /
    标题 14.5·600 单行 / serif 斜体摘句 12 单行 / 底部首标签 + N 条记录 / 根节点 accent-soft + 3px 左边线 /
    选中 accent 边框 + 3px accent-soft 外环）。颜色全部走 index.css token；本文件不含动效。 */
@@ -15,38 +15,89 @@
   position: relative;
 }
 
-/* ── 40px 画布工具条（原型 .canvas-bar） ── */
+/* ── 左上角悬浮胶囊工具条（与 StatusPill 同基因，不设置 overflow: hidden 以免裁剪下拉菜单） ── */
 .canvas-bar {
-  height: 40px;
-  flex: 0 0 40px;
-  display: flex;
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  z-index: 10;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-  color: var(--ink-3);
-}
-
-.canvas-bar .zoom {
+  gap: 4px;
+  height: 36px;
+  max-width: calc(100% - 28px);
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 12px;
   color: var(--ink-2);
 }
 
+.canvas-bar .zoom {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.canvas-bar-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--line);
+  flex-shrink: 0;
+}
+
 .canvas-bar .right {
-  margin-left: auto;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 14px;
+  gap: 4px;
+}
+
+.canvas-bar .text-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.canvas-bar .text-btn.btn-icon-only {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.canvas-bar .save-state {
+  color: var(--ink-3);
 }
 
 .text-btn {
   border: 0;
   border-radius: 4px;
-  padding: 3px 4px;
+  padding: 3px 6px;
   background: transparent;
   font-size: 11px;
   color: var(--ink-2);
   cursor: pointer;
+}
+
+.text-btn.btn-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.text-btn.btn-icon-only {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .text-btn:hover:not(:disabled) {
@@ -95,15 +146,15 @@
 .canvas-menu {
   position: absolute;
   right: 0;
-  top: calc(100% + 4px);
-  z-index: 25;
+  top: calc(100% + 8px);
+  z-index: 12;
   min-width: 116px;
   padding: 4px;
   display: flex;
   flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r-control);
+  border-radius: var(--r-panel);
   box-shadow: var(--shadow);
 }
 
@@ -113,6 +164,9 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   text-align: left;
   white-space: nowrap;
   font-size: 11px;
@@ -136,6 +190,7 @@
   min-height: 0;
   min-width: 0;
   position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   background: var(--paper);
@@ -165,11 +220,16 @@
   box-shadow: none;
 }
 
-/* 画布框选矩形 / 多选包围盒走原型强调色 */
-.react-flow__selection,
-.react-flow__nodesselection-rect {
-  background: var(--accent-soft);
+/* 画布框选矩形 / 多选包围盒走半透明强调色，确保框内节点始终清晰可见 */
+.react-flow__selection {
+  background: var(--selection-bg);
   border: 1px dashed var(--accent);
+}
+
+.react-flow__nodesselection-rect {
+  background: var(--selection-rect-bg);
+  border: 1px dashed var(--accent);
+  border-radius: var(--r-panel);
 }
 
 /* ── 连线 ── */
@@ -712,6 +772,9 @@
   background: var(--accent-soft);
   color: var(--accent-text);
   font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: 0 0 auto;
   cursor: pointer;
 }
 

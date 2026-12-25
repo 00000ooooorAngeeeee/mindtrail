@@ -135,11 +135,23 @@
   font-size: 12px;
 }
 
-/* 挂接管理对话框（节点侧 / 条目侧共用骨架；.mm-dialog 基础样式来自 mindmap.css，这里用双类提高优先级覆盖） */
+/* 挂接管理对话框（节点侧 / 条目侧共用遮罩与骨架，样式完全自包含于本文件） */
+.mm-dialog-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--overlay);
+  backdrop-filter: blur(2px);
+}
+
 .mm-dialog.mm-links-dialog {
   width: 480px;
   max-width: 92vw;
-  max-height: 80vh;
+  max-height: min(80vh, calc(100vh - 40px));
   display: flex;
   flex-direction: column;
   padding: 0;

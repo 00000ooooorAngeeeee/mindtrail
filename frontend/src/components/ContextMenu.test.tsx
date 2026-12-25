@@ -24,7 +24,7 @@ describe('ContextMenu 桌面级右键菜单', () => {
         onClose={onClose}
         ariaLabel="测试菜单"
         items={[
-          { label: '新建子节点', onClick: onNew },
+          { label: '新建子节点', icon: <span data-testid="ctx-icon" aria-hidden="true">+</span>, onClick: onNew },
           { label: '禁用项', onClick: vi.fn(), disabled: true },
           { type: 'divider' },
           {
@@ -36,6 +36,7 @@ describe('ContextMenu 桌面级右键菜单', () => {
       />,
     )
 
+    expect(screen.getByTestId('ctx-icon')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitem', { name: '新建子节点' }))
     expect(onNew).toHaveBeenCalledTimes(1)
     expect(onClose).toHaveBeenCalledTimes(1)

@@ -1,7 +1,7 @@
 // 全局桌面级右键上下文菜单（方案A：原生桌面直觉派，取代浏览器默认菜单与繁琐快捷键）。
 // 支持普通菜单项、分隔线、内联配色圆点行与内联形状切换行；经 Portal 挂到 body，自动钳制视口边界。
 // 无动效（遵循原型 02 README 规范）；点击外部 / Esc / 滚动 / 失焦立即关闭。
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import './context-menu.css'
 
@@ -18,6 +18,7 @@ export type ContextMenuItem =
   | {
       type?: 'action'
       label: string
+      icon?: ReactNode
       onClick: () => void
       danger?: boolean
       disabled?: boolean
@@ -147,7 +148,10 @@ export function ContextMenu({ x, y, items, onClose, ariaLabel = '上下文菜单
               item.onClick()
             }}
           >
-            <span className="ctx-item-label">{item.label}</span>
+            <span className="ctx-item-main">
+              {item.icon && <span className="ctx-item-icon" aria-hidden="true">{item.icon}</span>}
+              <span className="ctx-item-label">{item.label}</span>
+            </span>
             {item.hint && <span className="ctx-item-hint">{item.hint}</span>}
           </button>
         )

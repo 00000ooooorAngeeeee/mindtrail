@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { getNodeLinks, getRecentEntries, replaceNodeLinks } from '../../api/linkage'
+import { getNodeLinks, getRecentEntries, replaceEntryNodes, replaceNodeLinks, searchMindmapNodes } from '../../api/linkage'
+import { listMindmaps } from '../../api/mindmaps'
 import { searchGlobal } from '../../api/search'
+import { EntryNodeLinkDialog } from './EntryNodeLinkDialog'
 import { NodeEntryLinkDialog } from './NodeEntryLinkDialog'
 import { NodeLinksPopover } from './NodeLinksPopover'
 import type { LinkedEntry, RecentEntry } from '../../api/types'
@@ -10,12 +12,18 @@ vi.mock('../../api/linkage', () => ({
   getNodeLinks: vi.fn(),
   getRecentEntries: vi.fn(),
   replaceNodeLinks: vi.fn(),
+  replaceEntryNodes: vi.fn(),
+  searchMindmapNodes: vi.fn(),
 }))
+vi.mock('../../api/mindmaps', () => ({ listMindmaps: vi.fn() }))
 vi.mock('../../api/search', () => ({ searchGlobal: vi.fn() }))
 
 const getNodeLinksMock = vi.mocked(getNodeLinks)
 const getRecentMock = vi.mocked(getRecentEntries)
 const replaceNodeLinksMock = vi.mocked(replaceNodeLinks)
+const replaceEntryNodesMock = vi.mocked(replaceEntryNodes)
+const searchMindmapNodesMock = vi.mocked(searchMindmapNodes)
+const listMindmapsMock = vi.mocked(listMindmaps)
 const searchMock = vi.mocked(searchGlobal)
 
 const recent: RecentEntry[] = [
@@ -116,6 +124,35 @@ describe('NodeEntryLinkDialog 节点挂条目对话框', () => {
     await vi.advanceTimersByTimeAsync(300)
     expect(searchMock).toHaveBeenCalledWith('布局', { type: 'entry', workspaceId: 3 })
     vi.useRealTimers()
+  })
+})
+
+describe('EntryNodeLinkDialog 条目引用节点对话框', () => {
+  beforeEach(() => {
+    listMindmapsMock.mockReset()
+    listMindmapsMock.mockResolvedValue([{ id: 1, workspaceId: 3, name: '主导图', nodeCount: 1, updatedAt: '2026-12-26T00:00:00' }])
+    searchMindmapNodesMock.mockReset()
+    searchMindmapNodesMock.mockResolvedValue([{ nodeId: 'n1', text: '中心主题', path: '中心主题' }])
+    replaceEntryNodesMock.mockReset()
+    replaceEntryNodesMock.mockResolvedValue([])
+  })
+
+  it('点击遮罩空白或按 Escape 关闭对话框', async () => {
+    const onClose = vi.fn()
+    const { container } = render(
+      <EntryNodeLinkDialog entryId={10} workspaceId={3} initialRefs={[]} onClose={onClose} onSaved={vi.fn()} />,
+    )
+
+    expect(await screen.findByRole('checkbox')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('dialog', { name: '引用节点' }))
+    expect(onClose).not.toHaveBeenCalled()
+
+    const mask = container.querySelector('.mm-dialog-mask') as HTMLElement
+    fireEvent.click(mask)
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(2)
   })
 })
 

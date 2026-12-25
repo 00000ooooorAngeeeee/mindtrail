@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { ENTRY_TYPE_LABELS, type Entry, type NodeRef } from '../../api/types'
-import { IconLink, IconNode } from '../../components/Icons'
+import { IconLink, IconNode, IconPencil, IconTrash } from '../../components/Icons'
 import { shortHash } from './gitTimeline'
 import { renderMarkdown } from './markdown'
 
@@ -64,13 +64,27 @@ export const EntryCard = memo(function EntryCard({
         </div>
       )}
       <div className="entry-actions">
-        <button onClick={() => onManageNodes?.()}>
+        <button type="button" onClick={() => onManageNodes?.()} title="关联节点">
           <IconNode size={11} />
           <span>节点</span>
         </button>
-        <button onClick={() => onEdit(entry)}>编辑</button>
-        <button className="danger" onClick={() => onDelete(entry)}>
-          删除
+        <button
+          type="button"
+          className="entry-icon-btn"
+          title="编辑"
+          aria-label="编辑条目"
+          onClick={() => onEdit(entry)}
+        >
+          <IconPencil size={13} />
+        </button>
+        <button
+          type="button"
+          className="entry-icon-btn danger"
+          title="删除"
+          aria-label="删除条目"
+          onClick={() => onDelete(entry)}
+        >
+          <IconTrash size={13} />
         </button>
       </div>
     </div>

@@ -108,8 +108,21 @@ export function NodeEntryLinkDialog({
     </label>
   )
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
   return (
-    <div className="mm-dialog-mask">
+    <div
+      className="mm-dialog-mask"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div className="mm-dialog mm-links-dialog" role="dialog" aria-label="挂接条目">
         <p className="mm-dialog-title">挂接条目到节点</p>
         <div className="mm-links-search">
@@ -145,8 +158,8 @@ export function NodeEntryLinkDialog({
         {error && <div className="mm-links-error-banner" role="alert">{error}</div>}
         <div className="mm-links-dialog-actions">
           <span className="mm-links-count">已选 {checked.length} 条</span>
-          <button onClick={onClose}>取消</button>
-          <button className="primary" onClick={() => void save()} disabled={saving}>
+          <button type="button" onClick={onClose}>取消</button>
+          <button type="button" className="primary" onClick={() => void save()} disabled={saving}>
             {saving ? '保存中…' : '保存'}
           </button>
         </div>
