@@ -1,0 +1,3 @@
+trailmind:
+  db:
+    path: target/test-data/trailmind-test.db

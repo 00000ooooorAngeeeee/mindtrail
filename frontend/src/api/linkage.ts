@@ -1,11 +1,16 @@
 import { get, put } from './client'
-import type { LinkedEntry, NodeHit, NodeRef, RecentEntry } from './types'
+import type { LinkedEntry, NodeHit, NodeRef, NodeTypeBadge, RecentEntry } from './types'
 
 // ---- 导图↔记录联动（v1.1 P1，04 §5 契约补充） ----
 
 /** 导图全部挂接（徽标计数）：{nodeId: [entryId, …]}。 */
 export function getMindmapLinks(mindmapId: number): Promise<Record<string, number[]>> {
   return get<Record<string, number[]>>(`/mindmaps/${mindmapId}/links`)
+}
+
+/** 导图节点挂接条目类型汇总（节点卡片微标）：{nodeId: [{type, count}, …]}。 */
+export function getMindmapLinkSummary(mindmapId: number): Promise<Record<string, NodeTypeBadge[]>> {
+  return get<Record<string, NodeTypeBadge[]>>(`/mindmaps/${mindmapId}/link-summary`)
 }
 
 /** 节点挂接的条目详情（详情弹层数据源）。 */

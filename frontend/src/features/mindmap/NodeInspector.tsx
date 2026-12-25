@@ -1,16 +1,16 @@
-// 节点详情检视栏（300px 右侧列内容，界面原型 02 §「检视栏」严格实装）：
-// .insp-head / .insp-body / .insp-title / .meta-grid / .note / .commit / .sec-row / .entry-row / .tags / .insp-foot。
-// 数据：挂接条目详情走 getNodeLinks（与 NodeLinksPopover 同源）；关联提交尽力而为——
-// getSessionCommits 找到该节点首个挂接条目绑定的 commit，再按 repoPath（props 或绑定记录自带）取详情，
-// 任一环节失败静默省略（不阻塞详情展示）。
-// 能力：外观（形状/颜色/加粗，批量应用到全部选中）、在地图中定位、解除挂接（replaceNodeLinks([]) 由编辑器执行）。
-// 由 MindMapEditor 经 createPortal 渲染进 App 的 300px <aside class="inspector">。
+// 节点详情检视栏（300px 右侧列，界面原型 02 §「检视栏」+ 方案A「即点即改工作台」）：
+// - 静态外观保持原型 02 字号/间距/细边框，点击即可就地编辑标题与斜体摘句 note；
+// - 「关联记录」旁提供「＋ 关联」内联勾选本次会话条目（也保留「跨会话搜索…」入口打开既有弹窗）；
+// - 已关联记录行悬停显现「×」可单条解除挂接；
+// - 底部操作栏：在地图中定位 / 样式（小浮层）/ ＋子节点 / 删除（根节点禁用）。
 import { useEffect, useRef, useState } from 'react'
 import { getCommitDetail, getSessionCommits } from '../../api/git'
 import { getNodeLinks } from '../../api/linkage'
-import { ENTRY_TYPE_LABELS, type LinkedEntry } from '../../api/types'
+import { getSession } from '../../api/sessions'
+import { ENTRY_TYPE_LABELS, type Entry, type LinkedEntry } from '../../api/types'
+import { QuickRecordBar, type QuickRecordInput, type QuickRecordResult } from '../../components/QuickRecordBar'
 import type { MindmapNode, MindmapNodeStyle } from './content'
-import { NODE_COLORS, NODE_SHAPES } from './nodeStyle'
+import { NODE_COLORS } from './nodeStyle'
 import { formatUpdatedAt, nodeDisplayText } from './nodeCard'
 import { previewLine } from '../linkage/linkage'
 import { firstLine, shortHash } from '../session/gitTimeline'
@@ -23,22 +23,49 @@ export interface NodeInspectorProps {
   mindmapUpdatedAt?: string | null
   /** 当前选中节点（多选时为第一个）；null = 无选中 → 空态。 */
   node: MindmapNode | null
-  /** 选中节点数（>1 时外观区标注「应用于 N 个节点」，与既有批量设色一致）。 */
+  /** 是否为根节点（根节点不可删除）。 */
+  isRoot?: boolean
+  /** 选中节点数（>1 时外观区标注「应用于 N 个节点」）。 */
   selectedCount: number
   /** 该节点挂接条目数（meta「引用记录」与「关联记录」计数）。 */
   linkCount: number
   /** 挂接关系版本号：编辑器解除/重挂后自增，触发本组件重新拉取条目详情。 */
   linkVersion?: number
+  /** 当前会话 id（内联「＋ 关联」勾选列表数据源）。 */
+  sessionId?: number | null
   /** 关联提交详情所需仓库路径（可选；缺省回退绑定记录自带的 repoPath）。 */
   repoPath?: string | null
   /** 「在地图中定位」：编辑器选中并居中该节点。 */
   onLocate: () => void
-  /** 「解除挂接」：编辑器调用 replaceNodeLinks(mindmapId, nodeId, []) 并刷新挂接图。 */
-  onUnlink: () => void | Promise<void>
   /** 外观（形状/颜色/加粗）应用到当前选中集。 */
   onUpdateStyles: (patch: Partial<MindmapNodeStyle>) => void
+  /** 即点即改标题。 */
+  onUpdateText?: (text: string) => void
+  /** 即点即改斜体摘句。 */
+  onUpdateNote?: (note: string) => void
+  /** 为当前节点添加子节点并自动进入打字态。 */
+  onAddChild?: () => void
+  /** 删除当前节点（根节点禁用；走撤销栈 + 底部状态栏撤销）。 */
+  onDeleteNode?: () => void
+  /** 「解除挂接」：兼容旧调用，清空当前节点全部挂接。 */
+  onUnlink?: () => void | Promise<void>
+  /** 内联勾选/取消单条记录挂接。 */
+  onToggleEntryLink?: (entryId: number, linked: boolean) => void | Promise<void>
+  /** 打开跨会话挂接搜索对话框（既有 NodeEntryLinkDialog）。 */
+  onManageLinksDialog?: () => void
   /** 关联记录行点击：编辑器在纸张带高亮并按会话跳转。 */
   onOpenEntry: (entry: LinkedEntry) => void
+  /** 导图指挥板（无选中态）数据与操作 */
+  totalNodes?: number
+  totalEntries?: number
+  draftNodes?: { id: string; text: string }[]
+  onSelectDraftNode?: (nodeId: string) => void
+  onConfirmAllDrafts?: () => void
+  onAddRootNode?: () => void
+  /** 右侧检视栏底部内嵌快速记录 */
+  onQuickRecord?: (input: QuickRecordInput) => Promise<QuickRecordResult>
+  quickRecordDisabledReason?: string | null
+  quickRecordInputRef?: React.RefObject<HTMLInputElement>
 }
 
 interface LinkedCommitMeta {
@@ -51,28 +78,58 @@ export function NodeInspector({
   mindmapName,
   mindmapUpdatedAt = null,
   node,
+  isRoot = false,
   selectedCount,
   linkCount,
   linkVersion = 0,
+  sessionId = null,
   repoPath = null,
   onLocate,
-  onUnlink,
   onUpdateStyles,
+  onUpdateText,
+  onUpdateNote,
+  onAddChild,
+  onDeleteNode,
+  onToggleEntryLink,
+  onManageLinksDialog,
   onOpenEntry,
+  totalNodes = 0,
+  totalEntries = 0,
+  draftNodes = [],
+  onSelectDraftNode,
+  onConfirmAllDrafts,
+  onAddRootNode,
+  onQuickRecord,
+  quickRecordDisabledReason = null,
+  quickRecordInputRef,
 }: NodeInspectorProps) {
   const nodeId = node?.id ?? null
   const [entries, setEntries] = useState<LinkedEntry[] | null>(null)
   const [commit, setCommit] = useState<LinkedCommitMeta | null>(null)
-  // 外观（形状/颜色/加粗）收进「样式」小浮层（原型检视栏无常驻外观区）。
+
+  // 即点即改状态
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
+  const [editingNote, setEditingNote] = useState(false)
+  const [noteDraft, setNoteDraft] = useState('')
+
+  // 内联关联记录勾选列表
+  const [linkPickerOpen, setLinkPickerOpen] = useState(false)
+  const [sessionEntries, setSessionEntries] = useState<Entry[] | null>(null)
+
+  // 样式小浮层
   const [styleOpen, setStyleOpen] = useState(false)
   const styleWrapRef = useRef<HTMLDivElement | null>(null)
 
-  // 切换节点时收起样式浮层（避免浮层跨节点残留）。
+  // 切换节点时收起全部临时编辑态与浮层
   useEffect(() => {
     setStyleOpen(false)
+    setEditingTitle(false)
+    setEditingNote(false)
+    setLinkPickerOpen(false)
   }, [nodeId])
 
-  // 样式浮层：点击外部 / Esc 关闭（无动效，纯显隐）。
+  // 样式浮层：点击外部 / Esc 关闭
   useEffect(() => {
     if (!styleOpen) return
     const onDown = (e: MouseEvent) => {
@@ -89,7 +146,7 @@ export function NodeInspector({
     }
   }, [styleOpen])
 
-  // 挂接条目详情（切换节点 / 解除挂接后刷新）。
+  // 挂接条目详情（切换节点 / 挂接变更后刷新）
   useEffect(() => {
     if (nodeId == null) {
       setEntries(null)
@@ -102,14 +159,31 @@ export function NodeInspector({
         if (!cancelled) setEntries(list)
       })
       .catch(() => {
-        if (!cancelled) setEntries([]) // 加载失败不阻塞详情，按无关联记录展示
+        if (!cancelled) setEntries([])
       })
     return () => {
       cancelled = true
     }
   }, [mindmapId, nodeId, linkVersion])
 
-  // 关联提交（PRD C3.5 证据展示）：首个有绑定提交的挂接条目 → 提交详情 message；失败静默省略。
+  // 内联关联勾选列表打开时拉取当前会话条目
+  useEffect(() => {
+    if (!linkPickerOpen || sessionId == null) return
+    let cancelled = false
+    setSessionEntries(null)
+    getSession(sessionId, 1, 50)
+      .then((s) => {
+        if (!cancelled) setSessionEntries(s.entries ?? [])
+      })
+      .catch(() => {
+        if (!cancelled) setSessionEntries([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [linkPickerOpen, sessionId, linkVersion])
+
+  // 关联提交（PRD C3.5 证据展示）：首个有绑定提交的挂接条目 → 提交详情 message；失败静默省略
   useEffect(() => {
     setCommit(null)
     if (!entries || entries.length === 0) return
@@ -121,9 +195,9 @@ export function NodeInspector({
         ids.push(e.entryId)
         bySession.set(e.sessionId, ids)
       }
-      for (const [sessionId, entryIds] of bySession) {
+      for (const [sid, entryIds] of bySession) {
         try {
-          const bound = await getSessionCommits(sessionId)
+          const bound = await getSessionCommits(sid)
           const hit = bound.find((b) => entryIds.includes(b.entryId))
           if (!hit) continue
           const path = repoPath ?? hit.repoPath
@@ -144,44 +218,176 @@ export function NodeInspector({
 
   if (!node) {
     return (
-      <>
+      <div className="insp-panel">
         <div className="insp-head">
-          <span>节点详情</span>
+          <span>导图概览</span>
+          <span className="insp-live-dot" title="实时同步已开启">
+            <i aria-hidden="true" />
+            实时
+          </span>
         </div>
         <div className="insp-body">
-          <div className="insp-empty">选择一个节点查看详情</div>
+          <div className="insp-stat-grid">
+            <div className="insp-stat-card">
+              <b>{totalNodes}</b>
+              <span>节点</span>
+            </div>
+            <div className="insp-stat-card">
+              <b>{totalEntries}</b>
+              <span>记录</span>
+            </div>
+            <div className="insp-stat-card">
+              <b>{draftNodes.length}</b>
+              <span>待确认</span>
+            </div>
+          </div>
+
+          {draftNodes.length > 0 && (
+            <section className="insp-draft-sec">
+              <div className="sec-row">
+                <span>待确认 AI 新枝</span>
+                {onConfirmAllDrafts && (
+                  <button type="button" className="insp-inline-btn" onClick={onConfirmAllDrafts}>
+                    全部确认
+                  </button>
+                )}
+              </div>
+              <ul className="insp-draft-list">
+                {draftNodes.map((dn) => (
+                  <li key={dn.id}>
+                    <button
+                      type="button"
+                      className="insp-draft-item"
+                      onClick={() => onSelectDraftNode?.(dn.id)}
+                    >
+                      <span className="insp-draft-dot" aria-hidden="true" />
+                      <span>{nodeDisplayText(dn.text, '未命名新枝')}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {onAddRootNode && (
+            <button type="button" className="insp-primary-action" onClick={onAddRootNode}>
+              ＋ 新建节点
+            </button>
+          )}
+
+          <p className="insp-guide-hint">
+            拖动左缘 6 点手柄调整层级或顺序，按住 Ctrl 拖入目标节点执行无损合并；Shift 拖动本体可移动整棵子树。
+          </p>
         </div>
-      </>
+
+        {onQuickRecord && (
+          <div className="insp-composer">
+            <QuickRecordBar
+              variant="inspector"
+              targetLabel={null}
+              inputRef={quickRecordInputRef}
+              disabledReason={quickRecordDisabledReason}
+              onSubmit={onQuickRecord}
+            />
+          </div>
+        )}
+      </div>
     )
   }
 
-  const note = (node.note ?? '').trim()
-  const tags = node.tags ?? []
+  const note = node.note ?? ''
+  const linkedIdSet = new Set((entries ?? []).map((e) => e.entryId))
+
+  const commitTitle = () => {
+    setEditingTitle(false)
+    const next = titleDraft.trim()
+    if (next !== node.text) onUpdateText?.(next)
+  }
+
+  const commitNote = () => {
+    setEditingNote(false)
+    if (noteDraft !== note) onUpdateNote?.(noteDraft)
+  }
 
   return (
-    <>
+    <div className="insp-panel">
       <div className="insp-head">
         <span>节点详情</span>
       </div>
       <div className="insp-body">
-        <h2 className="insp-title">{nodeDisplayText(node.text, '未命名节点')}</h2>
+        {/* 标题即点即改 */}
+        {editingTitle ? (
+          <input
+            className="insp-title-input"
+            value={titleDraft}
+            autoFocus
+            aria-label="编辑节点标题"
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                commitTitle()
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                setEditingTitle(false)
+              }
+            }}
+          />
+        ) : (
+          <h2
+            className="insp-title insp-editable"
+            title="点击编辑标题"
+            onClick={() => {
+              if (!onUpdateText) return
+              setTitleDraft(node.text)
+              setEditingTitle(true)
+            }}
+          >
+            {nodeDisplayText(node.text, '未命名节点')}
+          </h2>
+        )}
 
-        <dl className="meta-grid">
-          <div>
-            <dt>所属导图</dt>
-            <dd title={mindmapName}>{mindmapName || '—'}</dd>
-          </div>
-          <div>
-            <dt>更新时间</dt>
-            <dd>{formatUpdatedAt(mindmapUpdatedAt) || '—'}</dd>
-          </div>
-          <div>
-            <dt>引用记录</dt>
-            <dd>{linkCount} 条</dd>
-          </div>
-        </dl>
+        <div className="insp-submeta" title={mindmapName || undefined}>
+          <span>{formatUpdatedAt(mindmapUpdatedAt) || '刚刚更新'}</span>
+          <span aria-hidden="true">·</span>
+          <span>{linkCount} 条记录</span>
+        </div>
 
-        {note !== '' && <p className="note">{note}</p>}
+        {/* 斜体摘句即点即改 */}
+        {editingNote ? (
+          <textarea
+            className="note-input"
+            value={noteDraft}
+            autoFocus
+            rows={3}
+            placeholder="写一句摘句或核心思路…"
+            aria-label="编辑节点摘句"
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onBlur={commitNote}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                setEditingNote(false)
+              } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault()
+                commitNote()
+              }
+            }}
+          />
+        ) : (
+          <p
+            className={`note insp-editable${note.trim() === '' ? ' is-placeholder' : ''}`}
+            title="点击编辑摘句"
+            onClick={() => {
+              if (!onUpdateNote) return
+              setNoteDraft(note)
+              setEditingNote(true)
+            }}
+          >
+            {note.trim() !== '' ? note : '点击补充一句摘句或核心思路…'}
+          </p>
+        )}
 
         {commit && (
           <div className="commit">
@@ -193,47 +399,99 @@ export function NodeInspector({
           </div>
         )}
 
+        {/* 关联记录 + 内联勾选 */}
         <div className="sec-row">
           <span>关联记录</span>
-          <span className="count">{linkCount}</span>
+          <span className="sec-row-right">
+            {onToggleEntryLink && (
+              <button
+                type="button"
+                className="insp-inline-btn"
+                onClick={() => setLinkPickerOpen((v) => !v)}
+              >
+                {linkPickerOpen ? '完成' : '＋ 关联'}
+              </button>
+            )}
+            <span className="count">{linkCount}</span>
+          </span>
         </div>
+
+        {linkPickerOpen && (
+          <div className="insp-link-picker" role="group" aria-label="快速关联当前会话记录">
+            {sessionId == null ? (
+              <div className="insp-muted">当前工作区尚无会话</div>
+            ) : sessionEntries === null ? (
+              <div className="insp-muted">加载会话记录…</div>
+            ) : sessionEntries.length === 0 ? (
+              <div className="insp-muted">当前会话暂无记录</div>
+            ) : (
+              <ul className="insp-link-list">
+                {sessionEntries.map((se) => {
+                  const checked = linkedIdSet.has(se.id)
+                  return (
+                    <li key={se.id}>
+                      <label className={`insp-link-opt${checked ? ' checked' : ''}`}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => void onToggleEntryLink?.(se.id, !checked)}
+                        />
+                        <span className="insp-link-opt-meta">#{se.seq} {ENTRY_TYPE_LABELS[se.type]}</span>
+                        <span className="insp-link-opt-text">{previewLine(se.contentMd, 36) || `#${se.seq}`}</span>
+                      </label>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            {onManageLinksDialog && (
+              <button
+                type="button"
+                className="insp-more-link"
+                onClick={() => {
+                  setLinkPickerOpen(false)
+                  onManageLinksDialog()
+                }}
+              >
+                更多跨会话搜索…
+              </button>
+            )}
+          </div>
+        )}
+
         {entries === null ? (
           <div className="insp-muted">加载中…</div>
         ) : entries.length === 0 ? (
           <div className="insp-muted">暂无关联记录</div>
         ) : (
           entries.map((entry) => (
-            <button
-              key={entry.entryId}
-              type="button"
-              className="entry-row"
-              title={`${entry.sessionTitle} #${entry.seq}`}
-              onClick={() => onOpenEntry(entry)}
-            >
-              <span className="entry-time">{formatTime(entry.createdAt)}</span>
-              <span>
-                <span className="entry-text">{previewLine(entry.contentPreview, 80) || `#${entry.seq}`}</span>
-                <span className="entry-type">{ENTRY_TYPE_LABELS[entry.type]}</span>
-              </span>
-            </button>
+            <div key={entry.entryId} className="entry-row-wrap">
+              <button
+                type="button"
+                className="entry-row"
+                title={`${entry.sessionTitle} #${entry.seq}`}
+                onClick={() => onOpenEntry(entry)}
+              >
+                <span className="entry-time">{formatTime(entry.createdAt)}</span>
+                <span>
+                  <span className="entry-text">{previewLine(entry.contentPreview, 80) || `#${entry.seq}`}</span>
+                  <span className="entry-type">{ENTRY_TYPE_LABELS[entry.type]}</span>
+                </span>
+              </button>
+              {onToggleEntryLink && (
+                <button
+                  type="button"
+                  className="entry-unlink"
+                  title="解除此条挂接"
+                  aria-label="解除此条挂接"
+                  onClick={() => void onToggleEntryLink(entry.entryId, false)}
+                >
+                  ×
+                </button>
+              )}
+            </div>
           ))
         )}
-
-        <div className="sec-row insp-sec-gap">
-          <span>标签</span>
-          <span className="count">{tags.length}</span>
-        </div>
-        <div className="tags">
-          {tags.length === 0 ? (
-            <span className="insp-muted">暂无标签</span>
-          ) : (
-            tags.map((tag) => (
-              <span key={tag} className="insp-tag">
-                {tag}
-              </span>
-            ))
-          )}
-        </div>
 
         <div className="insp-foot">
           <button type="button" className="insp-btn" onClick={onLocate}>
@@ -250,23 +508,8 @@ export function NodeInspector({
               样式
             </button>
             {styleOpen && (
-              /* mm-style-panel 类名沿用旧验收脚本选择器；此处为「样式」小浮层（原型检视栏无常驻外观区） */
               <div className="insp-style-pop mm-style-panel" role="group" aria-label="节点外观">
                 {selectedCount > 1 && <div className="insp-style-note">应用于 {selectedCount} 个节点</div>}
-                <div className="mm-style-group">
-                  <span className="mm-style-label">形状</span>
-                  {NODE_SHAPES.map((shape) => (
-                    <button
-                      key={shape.id}
-                      type="button"
-                      className={node.style.shape === shape.id ? 'active' : ''}
-                      title={shape.label}
-                      onClick={() => onUpdateStyles({ shape: shape.id })}
-                    >
-                      <span className={`mm-shape-icon shape-${shape.id}`} />
-                    </button>
-                  ))}
-                </div>
                 <div className="mm-style-group">
                   <span className="mm-style-label">颜色</span>
                   {NODE_COLORS.map((color) => (
@@ -294,17 +537,36 @@ export function NodeInspector({
               </div>
             )}
           </div>
-          <button
-            type="button"
-            className="insp-btn danger"
-            onClick={() => void onUnlink()}
-            disabled={linkCount === 0}
-            title={linkCount === 0 ? '该节点没有挂接记录' : '解除该节点的全部挂接记录'}
-          >
-            解除挂接
-          </button>
+          {onAddChild && (
+            <button type="button" className="insp-btn" onClick={onAddChild}>
+              ＋ 子节点
+            </button>
+          )}
+          {onDeleteNode && (
+            <button
+              type="button"
+              className="insp-btn danger"
+              onClick={onDeleteNode}
+              disabled={isRoot}
+              title={isRoot ? '根节点不可删除' : '删除节点'}
+            >
+              删除
+            </button>
+          )}
         </div>
       </div>
-    </>
+
+      {onQuickRecord && (
+        <div className="insp-composer">
+          <QuickRecordBar
+            variant="inspector"
+            targetLabel={nodeDisplayText(node.text, '未命名节点')}
+            inputRef={quickRecordInputRef}
+            disabledReason={quickRecordDisabledReason}
+            onSubmit={onQuickRecord}
+          />
+        </div>
+      )}
+    </div>
   )
 }

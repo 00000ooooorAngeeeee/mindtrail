@@ -14,6 +14,7 @@ export interface TopBarProps {
 
 export function TopBar({ viewTitle, workspaceName, theme, onToggleTheme }: TopBarProps) {
   const [maximised, setMaximised] = useState(false)
+  const hasWindowRuntime = typeof window !== 'undefined' && Boolean(window.runtime?.WindowMinimise)
 
   useEffect(() => {
     const rt = window.runtime
@@ -30,6 +31,8 @@ export function TopBar({ viewTitle, workspaceName, theme, onToggleTheme }: TopBa
       alive = false
     }
   }, [])
+
+  if (!hasWindowRuntime) return null
 
   const toggleMax = () => {
     const rt = window.runtime
@@ -59,29 +62,31 @@ export function TopBar({ viewTitle, workspaceName, theme, onToggleTheme }: TopBa
         <button className="theme-btn" type="button" onClick={onToggleTheme}>
           {theme === 'dark' ? '浅色' : '深色'}
         </button>
-        <div className="win-controls" aria-label="窗口控制">
-          <button
-            className="win min"
-            type="button"
-            aria-label="最小化"
-            title="最小化"
-            onClick={() => window.runtime?.WindowMinimise()}
-          />
-          <button
-            className="win max"
-            type="button"
-            aria-label={maximised ? '还原' : '最大化'}
-            title={maximised ? '还原' : '最大化'}
-            onClick={toggleMax}
-          />
-          <button
-            className="win close"
-            type="button"
-            aria-label="关闭"
-            title="关闭"
-            onClick={() => window.runtime?.Quit()}
-          />
-        </div>
+        {hasWindowRuntime && (
+          <div className="win-controls" aria-label="窗口控制">
+            <button
+              className="win min"
+              type="button"
+              aria-label="最小化"
+              title="最小化"
+              onClick={() => window.runtime?.WindowMinimise()}
+            />
+            <button
+              className="win max"
+              type="button"
+              aria-label={maximised ? '还原' : '最大化'}
+              title={maximised ? '还原' : '最大化'}
+              onClick={toggleMax}
+            />
+            <button
+              className="win close"
+              type="button"
+              aria-label="关闭"
+              title="关闭"
+              onClick={() => window.runtime?.Quit()}
+            />
+          </div>
+        )}
       </div>
     </header>
   )

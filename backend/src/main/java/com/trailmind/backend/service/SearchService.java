@@ -92,7 +92,7 @@ public class SearchService {
         List<SessionHit> sessions = new ArrayList<>();
 
         if (all || "mindmap".equals(type)) {
-            for (SearchMapper.MindmapRow row : mapper.searchMindmaps(a.mode(), a.clause(), a.pattern(), workspaceId)) {
+            for (SearchMapper.MindmapRow row : mapper.searchMindmaps(a.mode(), a.clause(), a.likePatterns(), workspaceId)) {
                 mindmaps.add(new MindmapHit(row.getId(), row.getWorkspaceId(), row.getWorkspaceName(),
                         row.getName(), SearchQueryUtil.snippet(row.getSearchText(), a.tokens()),
                         SearchQueryUtil.findMatchNodeId(row.getContentJson(), a.tokens()),
@@ -100,7 +100,7 @@ public class SearchService {
             }
         }
         if (all || "entry".equals(type)) {
-            for (SearchMapper.EntryRow row : mapper.searchEntries(a.mode(), a.clause(), a.pattern(), workspaceId)) {
+            for (SearchMapper.EntryRow row : mapper.searchEntries(a.mode(), a.clause(), a.likePatterns(), workspaceId)) {
                 entries.add(new EntryHit(row.getId(), row.getSessionId(), row.getWorkspaceId(), row.getWorkspaceName(),
                         row.getSessionTitle(), row.getSeq(), row.getType(),
                         SearchQueryUtil.snippet(row.getContentMd(), a.tokens()), row.getCreatedAt()));

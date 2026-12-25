@@ -50,7 +50,7 @@ describe('CommitDetailModal diff 预览（v1.1 P1 C3.6，PRD C3.5「diff 预览 
 
     await waitFor(() => expect(diffMock).toHaveBeenCalledWith('D:/repo', H1))
     const section = screen.getByLabelText('diff 预览')
-    expect(within(section).getByText(/1 文件/)).toBeInTheDocument()
+    expect(await within(section).findByText(/1 文件/)).toBeInTheDocument()
     const file = within(section).getByText('a.txt').closest('details') as HTMLElement
     expect(within(file).getByText('+1')).toBeInTheDocument()
     expect(within(file).getByText('−1')).toBeInTheDocument()

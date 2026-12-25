@@ -17,10 +17,16 @@ export interface MindmapNode {
   style: MindmapNodeStyle
   tags?: string[]
   parentId: string | null
+  /** 同级节点显式排序索引（由左侧结构手柄拖放排序维护；缺省按插入顺序）。 */
+  order?: number
   layout: { x: number; y: number } | null
   collapsed: boolean
   /** 自由便签（无文本纯形状，PRD B2.5）。 */
   sticky: boolean
+  /** AI 自动长出的萌芽草稿态（虚线边框 + 待确认角标）。 */
+  draft?: boolean
+  /** 节点来源标记（ai=通过 MCP 自动生长；缺省/user=人工创建）。 */
+  source?: 'ai' | 'user'
 }
 
 export type MindmapEdgeType = 'parent-child' | 'free'
@@ -87,9 +93,12 @@ function normalize(raw: Partial<MindmapContent>): MindmapContent {
       style: { ...DEFAULT_NODE_STYLE, ...(n.style ?? {}) },
       tags: n.tags ?? [],
       parentId: n.parentId ?? null,
+      ...(typeof n.order === 'number' && Number.isFinite(n.order) ? { order: n.order } : {}),
       layout: n.layout ?? null,
       collapsed: n.collapsed ?? false,
       sticky: n.sticky ?? false,
+      ...(n.draft ? { draft: true } : {}),
+      ...(n.source === 'ai' || n.source === 'user' ? { source: n.source } : {}),
     }
   }
   return {
@@ -150,7 +159,30 @@ function buildChildren(content: MindmapContent): Map<string, string[]> {
   return children
 }
 
-/** 新增子节点（parentId 指向目标），返回新内容。画布模式可带布局坐标（在点击处落点）。 */
+/** 获取某节点的直接子节点 id 列表，按显式 order 稳定排序（缺省排在末尾并保持原插入顺序）。 */
+export function getOrderedChildren(content: MindmapContent, parentId: string): string[] {
+  const list: MindmapNode[] = []
+  for (const n of Object.values(content.nodes)) {
+    if (n.parentId === parentId) list.push(n)
+  }
+  list.sort((a, b) => {
+    const oa = typeof a.order === 'number' && Number.isFinite(a.order) ? a.order : Number.MAX_SAFE_INTEGER
+    const ob = typeof b.order === 'number' && Number.isFinite(b.order) ? b.order : Number.MAX_SAFE_INTEGER
+    return oa - ob
+  })
+  return list.map((n) => n.id)
+}
+
+function reindexChildren(nodes: Record<string, MindmapNode>, orderedIds: string[]): void {
+  orderedIds.forEach((id, idx) => {
+    const n = nodes[id]
+    if (n && n.order !== idx) {
+      nodes[id] = { ...n, order: idx }
+    }
+  })
+}
+
+/** 新增子节点（parentId 指向目标），返回新内容。可带布局坐标。 */
 export function addChild(
   content: MindmapContent,
   parentId: string,
@@ -193,11 +225,87 @@ export function addStickyNote(
   return { ...content, nodes: { ...content.nodes, [id]: node } }
 }
 
-/** 更新节点文本。 */
+/** 新增同级节点（挂在目标节点的父节点下；根节点退化为在根下新增子节点）。 */
+export function addSibling(
+  content: MindmapContent,
+  id: string,
+  text = '',
+  layout: { x: number; y: number } | null = null,
+): MindmapContent {
+  const node = content.nodes[id]
+  if (!node) return content
+  const parentId = node.parentId && content.nodes[node.parentId] ? node.parentId : content.rootNodeId
+  return addChild(content, parentId, text, layout)
+}
+
+/** 更新节点文本（编辑 AI 草稿新枝时自动转正为实线节点）。 */
 export function updateNodeText(content: MindmapContent, id: string, text: string): MindmapContent {
   const node = content.nodes[id]
   if (!node) return content
-  return { ...content, nodes: { ...content.nodes, [id]: { ...node, text } } }
+  if (node.text === text && !node.draft) return content
+  const next: MindmapNode = { ...node, text }
+  if (next.draft) delete next.draft
+  return { ...content, nodes: { ...content.nodes, [id]: next } }
+}
+
+/** 确认保留单个 AI 草稿新枝（清除 draft 标记；非草稿返回原引用）。 */
+export function confirmDraftNode(content: MindmapContent, id: string): MindmapContent {
+  const node = content.nodes[id]
+  if (!node || !node.draft) return content
+  const next: MindmapNode = { ...node }
+  delete next.draft
+  return { ...content, nodes: { ...content.nodes, [id]: next } }
+}
+
+/** 一键确认保留全部 AI 草稿新枝（无草稿返回原引用）。 */
+export function confirmAllDraftNodes(content: MindmapContent): MindmapContent {
+  let changed = false
+  const nodes: Record<string, MindmapNode> = {}
+  for (const [id, n] of Object.entries(content.nodes)) {
+    if (n.draft) {
+      const next: MindmapNode = { ...n }
+      delete next.draft
+      nodes[id] = next
+      changed = true
+    } else {
+      nodes[id] = n
+    }
+  }
+  return changed ? { ...content, nodes } : content
+}
+
+/** 统计当前导图待确认的 AI 草稿新枝数量。 */
+export function countDraftNodes(content: MindmapContent): number {
+  let count = 0
+  for (const n of Object.values(content.nodes)) {
+    if (n.draft) count++
+  }
+  return count
+}
+
+/** 更新节点摘句/备注（node.note；无变化返回原内容引用，apply 跳过）。 */
+export function updateNodeNote(content: MindmapContent, id: string, note: string): MindmapContent {
+  const node = content.nodes[id]
+  if (!node) return content
+  if ((node.note ?? '') === note) return content
+  return { ...content, nodes: { ...content.nodes, [id]: { ...node, note } } }
+}
+
+/** 更新节点标签列表（去空白、保序去重；无变化返回原内容引用，apply 跳过）。 */
+export function updateNodeTags(content: MindmapContent, id: string, tags: string[]): MindmapContent {
+  const node = content.nodes[id]
+  if (!node) return content
+  const cleaned: string[] = []
+  const seen = new Set<string>()
+  for (const raw of tags) {
+    const t = raw.trim()
+    if (!t || seen.has(t)) continue
+    seen.add(t)
+    cleaned.push(t)
+  }
+  const prev = node.tags ?? []
+  if (prev.length === cleaned.length && prev.every((v, i) => v === cleaned[i])) return content
+  return { ...content, nodes: { ...content.nodes, [id]: { ...node, tags: cleaned } } }
 }
 
 /** 更新节点样式（形状/颜色/加粗，按 Partial 合并，PRD B2.4/B2.6 批量设色）；节点不存在跳过，无变化返回原内容。 */
@@ -252,12 +360,178 @@ export function deleteNodes(content: MindmapContent, ids: string[]): MindmapCont
 
 /** 移动节点到新父节点；根不可移；移到自身/自身子树（成环）或目标不存在时返回原内容。 */
 export function moveNode(content: MindmapContent, id: string, newParentId: string): MindmapContent {
-  const node = content.nodes[id]
-  if (!node || node.parentId === null) return content
-  if (newParentId === id || newParentId === node.parentId) return content
+  return reparentNode(content, id, newParentId)
+}
+
+/** 将节点重挂到新父节点末尾（维护 order 索引）；可选同步更新该节点的 layout 坐标。 */
+export function reparentNode(
+  content: MindmapContent,
+  sourceId: string,
+  targetParentId: string,
+  targetPos?: { x: number; y: number } | null,
+): MindmapContent {
+  const source = content.nodes[sourceId]
+  if (!source || source.parentId === null) return content
+  if (sourceId === targetParentId || !content.nodes[targetParentId]) return content
+  if (descendants(content, sourceId).has(targetParentId)) return content
+
+  const oldParentId = source.parentId
+  const sameParent = oldParentId === targetParentId
+  const roundedPos = targetPos ? { x: Math.round(targetPos.x), y: Math.round(targetPos.y) } : undefined
+  const posChanged =
+    roundedPos !== undefined && (source.layout?.x !== roundedPos.x || source.layout?.y !== roundedPos.y)
+
+  if (sameParent && !posChanged) return content
+
+  const nodes: Record<string, MindmapNode> = { ...content.nodes }
+  const movedNode: MindmapNode = {
+    ...source,
+    parentId: targetParentId,
+    ...(roundedPos !== undefined ? { layout: roundedPos } : {}),
+  }
+  // 人工拖动层级时，AI 草稿新枝自动转正
+  if (movedNode.draft) delete movedNode.draft
+  nodes[sourceId] = movedNode
+
+  if (!sameParent) {
+    const nextSibs = getOrderedChildren(content, targetParentId)
+    nextSibs.push(sourceId)
+    reindexChildren(nodes, nextSibs)
+    const oldSibs = getOrderedChildren(content, oldParentId).filter((nid) => nid !== sourceId)
+    reindexChildren(nodes, oldSibs)
+  }
+
+  return { ...content, nodes }
+}
+
+/** 将 source 移动到 target 的同级前方或后方（支持同父重排与跨父插入），维护 order 索引。 */
+export function reorderSibling(
+  content: MindmapContent,
+  sourceId: string,
+  targetId: string,
+  position: 'before' | 'after',
+): MindmapContent {
+  const source = content.nodes[sourceId]
+  const target = content.nodes[targetId]
+  if (!source || !target) return content
+  if (sourceId === targetId) return content
+  if (source.parentId === null || target.parentId === null) return content
+
+  const newParentId = target.parentId
   if (!content.nodes[newParentId]) return content
-  if (descendants(content, id).has(newParentId)) return content
-  return { ...content, nodes: { ...content.nodes, [id]: { ...node, parentId: newParentId } } }
+  if (source.parentId !== newParentId && descendants(content, sourceId).has(newParentId)) return content
+
+  const original = getOrderedChildren(content, newParentId)
+  const list = original.filter((nid) => nid !== sourceId)
+  const targetIdx = list.indexOf(targetId)
+  if (targetIdx === -1) return content
+  list.splice(position === 'before' ? targetIdx : targetIdx + 1, 0, sourceId)
+
+  if (
+    source.parentId === newParentId &&
+    list.length === original.length &&
+    list.every((nid, i) => nid === original[i])
+  ) {
+    return content
+  }
+
+  const nodes: Record<string, MindmapNode> = { ...content.nodes }
+  const reorderedNode: MindmapNode = { ...source, parentId: newParentId }
+  // 人工调整同级顺序时，AI 草稿新枝自动转正
+  if (reorderedNode.draft) delete reorderedNode.draft
+  nodes[sourceId] = reorderedNode
+  reindexChildren(nodes, list)
+  if (source.parentId !== newParentId) {
+    const oldSibs = getOrderedChildren(content, source.parentId).filter((nid) => nid !== sourceId)
+    reindexChildren(nodes, oldSibs)
+  }
+
+  return { ...content, nodes }
+}
+
+/**
+ * 无损合并节点：将 source 合并入 target 后删除 source。
+ * - 标题：target 为空则继承 source 标题；两者均非空且不同则在 target.note 追加「【合并自：…】」
+ * - 备注：保留双方非空备注，以空行分隔
+ * - 标签：保序去重合并
+ * - 子节点：source 的直接子节点全部重挂到 target 末尾
+ * - 自由边：端点重定向至 target，剔除自环与重复边（优先保留非空标签）
+ */
+export function mergeNodes(content: MindmapContent, sourceId: string, targetId: string): MindmapContent {
+  const source = content.nodes[sourceId]
+  const target = content.nodes[targetId]
+  if (!source || !target) return content
+  if (sourceId === targetId) return content
+  if (sourceId === content.rootNodeId || source.parentId === null) return content
+  if (descendants(content, sourceId).has(targetId)) return content
+
+  const srcTitle = source.text.trim()
+  const tgtTitle = target.text.trim()
+  const nextText = tgtTitle === '' && srcTitle !== '' ? source.text : target.text
+
+  const noteParts: string[] = []
+  const tgtNote = (target.note ?? '').trim()
+  const srcNote = (source.note ?? '').trim()
+  if (tgtNote) noteParts.push(tgtNote)
+  if (tgtTitle !== '' && srcTitle !== '' && tgtTitle !== srcTitle) {
+    noteParts.push(`【合并自：${srcTitle}】`)
+  }
+  if (srcNote) noteParts.push(srcNote)
+  const nextNote = noteParts.length > 0 ? noteParts.join('\n\n') : target.note
+
+  const mergedTags: string[] = []
+  const seenTags = new Set<string>()
+  for (const raw of [...(target.tags ?? []), ...(source.tags ?? [])]) {
+    const t = raw.trim()
+    if (!t || seenTags.has(t)) continue
+    seenTags.add(t)
+    mergedTags.push(t)
+  }
+
+  const nodes: Record<string, MindmapNode> = { ...content.nodes }
+  const mergedTarget: MindmapNode = {
+    ...target,
+    text: nextText,
+    ...(nextNote !== undefined ? { note: nextNote } : {}),
+    tags: mergedTags,
+  }
+  // 人工执行合并后，目标节点自动转正
+  if (mergedTarget.draft) delete mergedTarget.draft
+  nodes[targetId] = mergedTarget
+
+  const targetChildren = getOrderedChildren(content, targetId).filter((nid) => nid !== sourceId)
+  const sourceChildren = getOrderedChildren(content, sourceId)
+  for (const cid of sourceChildren) {
+    nodes[cid] = { ...nodes[cid], parentId: targetId }
+  }
+  reindexChildren(nodes, [...targetChildren, ...sourceChildren])
+
+  const oldParentId = source.parentId
+  delete nodes[sourceId]
+  if (oldParentId && oldParentId !== targetId && nodes[oldParentId]) {
+    const oldSibs = getOrderedChildren(content, oldParentId).filter((nid) => nid !== sourceId)
+    reindexChildren(nodes, oldSibs)
+  }
+
+  const edges: MindmapEdge[] = []
+  const edgeIndex = new Map<string, number>()
+  for (const e of content.edges) {
+    const nextSource = e.source === sourceId ? targetId : e.source
+    const nextTarget = e.target === sourceId ? targetId : e.target
+    if (nextSource === nextTarget) continue
+    const key = `${nextSource}->${nextTarget}`
+    const existingIdx = edgeIndex.get(key)
+    if (existingIdx !== undefined) {
+      if (!edges[existingIdx].label && e.label) {
+        edges[existingIdx] = { ...edges[existingIdx], label: e.label }
+      }
+      continue
+    }
+    edgeIndex.set(key, edges.length)
+    edges.push({ ...e, source: nextSource, target: nextTarget })
+  }
+
+  return { ...content, nodes, edges }
 }
 
 /** 折叠/展开切换。 */

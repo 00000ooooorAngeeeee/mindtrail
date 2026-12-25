@@ -1,23 +1,34 @@
-import { ENTRY_TYPES, type EntryType } from '../../api/types'
+import type { EntryType } from '../../api/types'
+import { PRIMARY_ENTRY_TYPES } from '../mindmap/nodeMarkers'
 
 export const ENTRY_TYPE_STORAGE_KEY = 'trailmind.entryType'
 
-/** 读回上次使用的条目类型（03 §4/06 §9「类型默认记忆」）；无记录或脏数据回退默认 action（PRD C2.2）。 */
+/**
+ * 将历史 11 类记录类型平滑映射至 4 大核心类型：
+ * 拍板(decision) / 踩坑(error) / 进展(artifact) / 待办(next)。
+ */
+export function normalizePrimaryType(raw: string | null | undefined): EntryType {
+  if (raw === 'decision' || raw === 'error' || raw === 'artifact' || raw === 'next') return raw
+  if (raw === 'goal') return 'next'
+  return 'artifact'
+}
+
+/** 读回上次使用的核心记录类型；无记录、旧类型或脏数据平滑归一化。 */
 export function loadEntryType(): EntryType {
   try {
     const value = localStorage.getItem(ENTRY_TYPE_STORAGE_KEY)
-    if (value && (ENTRY_TYPES as readonly string[]).includes(value)) {
+    if (value && (PRIMARY_ENTRY_TYPES as readonly string[]).includes(value)) {
       return value as EntryType
     }
+    return normalizePrimaryType(value)
   } catch {
-    // localStorage 不可用（隐私模式等）时回退默认值
+    return 'artifact'
   }
-  return 'action'
 }
 
 export function saveEntryType(type: EntryType): void {
   try {
-    localStorage.setItem(ENTRY_TYPE_STORAGE_KEY, type)
+    localStorage.setItem(ENTRY_TYPE_STORAGE_KEY, normalizePrimaryType(type))
   } catch {
     // 写入失败静默忽略：记忆是体验增强，不阻塞记录本身
   }

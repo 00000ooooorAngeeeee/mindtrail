@@ -11,22 +11,23 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 全局搜索纯函数工具（M4 任务一，04 §6.3 + 05 §5 + 09 风险表）：
- * 1. analyze：查询归一化。任一词长度 &lt; 2（中文单字 / 单字符——ngram_token_size=2 无法索引，实测
- *    NATURAL/BOOLEAN 模式均 0 命中）时整体降级 LIKE 兜底（09「中文 FULLTEXT 匹配不准 → 不满足则切换
- *    LIKE 方案」）；否则 FULLTEXT 布尔模式 +词1 +词2（AND 语义，规避自然语言模式 50% 常见词规则漏配）。
+ * 全局搜索纯函数工具（C 档位 SQLite FTS5 trigram + LIKE 兜底）：
+ * 1. analyze：查询归一化。SQLite FTS5 trigram 分词器仅对长度 ≥ 3 的词元建索引，
+ *    故任一词长度 &lt; 3（1-2 字中文或短英文）时整体降级 LIKE（多词 AND）；
+ *    否则走 FTS5 MATCH（每个词用双引号安全包裹并按空格隐式 AND）。
  * 2. escapeLike：转义 % _ \，防 LIKE 通配注入。
- * 3. snippet：首个命中词前后各 40 字符的纯文本片段（关键词高亮由前端做，后端只给片段，04 §6.3）。
- * 4. findMatchNodeId：从 content_json 定位首个含命中词的节点 id（D2 结果跳转定位用）。
- * 无 Spring 依赖，便于纯单测（08 §6「关键逻辑补单测」）。
+ * 3. snippet：首个命中词前后各 40 字符的纯文本片段（关键词高亮由前端做）。
+ * 4. findMatchNodeId：从 content_json 定位首个含命中词的节点 id（结果跳转定位用）。
  */
 public final class SearchQueryUtil {
 
-    /** 单次搜索关键词上限（防止超长查询与 LIKE 全表扫描失控）。 */
+    /** 单次搜索关键词上限（防止超长查询失控）。 */
     public static final int MAX_QUERY_LENGTH = 100;
+    /** SQLite FTS5 trigram 分词器最小检索词长度。 */
+    public static final int MIN_TRIGRAM_LENGTH = 3;
     /** snippet 窗口半径（命中词前后各取多少字符）。 */
     private static final int SNIPPET_WINDOW = 40;
-    /** MySQL FULLTEXT 布尔模式运算符字符（查询中剔除，避免用户输入改变查询语义）。 */
+    /** 查询运算符字符（剔除避免用户输入改变 FTS5 语法语义）。 */
     private static final String BOOLEAN_OPERATORS = "+-<>()~*\"@";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -34,19 +35,19 @@ public final class SearchQueryUtil {
     private SearchQueryUtil() {
     }
 
-    /** FULLTEXT 布尔模式（+词 AND 语义）。 */
+    /** SQLite FTS5 trigram 模式（双引号短语隐式 AND）。 */
     public static final String MODE_FULLTEXT = "fulltext";
-    /** LIKE 兜底（ngram 无法索引的短词/单字）。 */
+    /** LIKE 兜底（trigram 无法索引的 1-2 字符短词，多词 AND）。 */
     public static final String MODE_LIKE = "like";
 
     /**
      * 查询分析结果：mode（fulltext|like）、用于片段/节点定位的 tokens、
-     * fulltext 模式下的布尔子句（如 "+布局 +算法"）、like 模式下的转义子串。
+     * fulltext 模式下的 FTS5 MATCH 子句（如 "\"布局算法\" \"性能优化\""）、like 模式下的转义子串列表。
      */
-    public record Analysis(String mode, List<String> tokens, String clause, String pattern) {
+    public record Analysis(String mode, List<String> tokens, String clause, List<String> likePatterns) {
     }
 
-    /** 归一化查询：空白分词 + 剔除布尔运算符 + 长度校验；任一词 &lt; 2 字符 → LIKE 模式。 */
+    /** 归一化查询：空白分词 + 剔除运算符 + 长度校验；任一词 &lt; 3 字符 → LIKE 模式（多词 AND）。 */
     public static Analysis analyze(String rawQuery) {
         String q = rawQuery == null ? "" : rawQuery.trim();
         if (q.isEmpty()) {
@@ -56,11 +57,6 @@ public final class SearchQueryUtil {
             throw new BadRequestException("搜索关键词不能超过 " + MAX_QUERY_LENGTH + " 字符");
         }
 
-        if (q.length() < 2) {
-            // 单字符（中文单字/单字母）：ngram_token_size=2 无 unigram token，FULLTEXT 必 0 命中 → LIKE
-            return new Analysis(MODE_LIKE, List.of(q), null, escapeLike(q));
-        }
-
         List<String> tokens = new ArrayList<>();
         for (String raw : q.split("\\s+")) {
             String token = stripBooleanOperators(raw);
@@ -68,12 +64,22 @@ public final class SearchQueryUtil {
                 tokens.add(token);
             }
         }
-        if (tokens.isEmpty() || tokens.stream().anyMatch(t -> t.length() < 2)) {
-            // 全运算符输入或含单字词：整体 LIKE（子串语义最贴近用户输入）
-            return new Analysis(MODE_LIKE, List.of(q), null, escapeLike(q));
+        if (tokens.isEmpty()) {
+            // 全运算符输入：保留原文走 LIKE
+            return new Analysis(MODE_LIKE, List.of(q), null, List.of(escapeLike(q)));
         }
-        String clause = String.join(" ", tokens.stream().map(t -> "+" + t).toList());
-        return new Analysis(MODE_FULLTEXT, List.copyOf(tokens), clause, null);
+        if (tokens.stream().anyMatch(t -> t.length() < MIN_TRIGRAM_LENGTH)) {
+            List<String> immutableTokens = List.copyOf(tokens);
+            List<String> patterns = immutableTokens.stream().map(SearchQueryUtil::escapeLike).toList();
+            return new Analysis(MODE_LIKE, immutableTokens, null, patterns);
+        }
+        String clause = String.join(" ", tokens.stream().map(SearchQueryUtil::toFts5Phrase).toList());
+        return new Analysis(MODE_FULLTEXT, List.copyOf(tokens), clause, List.of());
+    }
+
+    /** FTS5 短语转义：内部双引号双写，整体用双引号包裹避免保留字/符号破坏语法。 */
+    private static String toFts5Phrase(String token) {
+        return "\"" + token.replace("\"", "\"\"") + "\"";
     }
 
     /** 剔除布尔运算符字符（用户输入不应改变查询语义）；保留空白供后续判断。 */

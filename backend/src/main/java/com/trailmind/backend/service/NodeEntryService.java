@@ -1,6 +1,7 @@
 package com.trailmind.backend.service;
 
 import com.trailmind.backend.common.BadRequestException;
+import com.trailmind.backend.common.LiveEventHub;
 import com.trailmind.backend.common.NotFoundException;
 import com.trailmind.backend.entity.Entry;
 import com.trailmind.backend.entity.Mindmap;
@@ -11,6 +12,7 @@ import com.trailmind.backend.repository.MindmapMapper;
 import com.trailmind.backend.repository.NodeEntryMapper;
 import com.trailmind.backend.repository.SessionMapper;
 import com.trailmind.backend.repository.WorkspaceMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +56,7 @@ public class NodeEntryService {
     private final EntryMapper entryMapper;
     private final SessionMapper sessionMapper;
     private final WorkspaceMapper workspaceMapper;
+    private LiveEventHub liveEventHub;
 
     public NodeEntryService(NodeEntryMapper nodeEntryMapper, MindmapMapper mindmapMapper,
                             EntryMapper entryMapper, SessionMapper sessionMapper,
@@ -63,6 +66,11 @@ public class NodeEntryService {
         this.entryMapper = entryMapper;
         this.sessionMapper = sessionMapper;
         this.workspaceMapper = workspaceMapper;
+    }
+
+    @Autowired(required = false)
+    public void setLiveEventHub(LiveEventHub liveEventHub) {
+        this.liveEventHub = liveEventHub;
     }
 
     // ==================== 节点侧 ====================
@@ -79,6 +87,10 @@ public class NodeEntryService {
         nodeEntryMapper.deleteByMindmapAndNode(mindmapId, nodeId);
         for (Long entryId : ids) {
             nodeEntryMapper.insert(new NodeEntry(mindmapId, nodeId, entryId));
+        }
+        if (liveEventHub != null) {
+            liveEventHub.publish(new LiveEventHub.LiveEvent("links", mindmap.getWorkspaceId(), mindmapId, null,
+                    LocalDateTime.now().toString()));
         }
         return nodeLinks(mindmapId, nodeId);
     }
@@ -109,6 +121,21 @@ public class NodeEntryService {
         return out;
     }
 
+    /** 导图全部节点的挂接类型汇总（节点卡片微标用）：nodeId → [{type, count}]。 */
+    public Map<String, List<NodeTypeBadge>> mindmapLinkSummary(Long mindmapId) {
+        Mindmap mindmap = requireMindmap(mindmapId);
+        Map<String, MindmapContentUtil.NodeView> views = safeNodeViews(mindmap);
+        Map<String, List<NodeTypeBadge>> out = new LinkedHashMap<>();
+        for (NodeEntryMapper.NodeTypeRow row : nodeEntryMapper.selectTypesByMindmap(mindmapId)) {
+            if (!views.containsKey(row.getNodeId()) || row.getType() == null || row.getCnt() == null) {
+                continue;
+            }
+            out.computeIfAbsent(row.getNodeId(), k -> new ArrayList<>())
+                    .add(new NodeTypeBadge(row.getType(), row.getCnt()));
+        }
+        return out;
+    }
+
     // ==================== 条目侧 ====================
 
     /** 替换条目引用的节点集合（先清后插，事务内，幂等；可跨导图）。返回最新引用列表。 */
@@ -123,6 +150,21 @@ public class NodeEntryService {
         nodeEntryMapper.deleteByEntry(entryId);
         for (NodeRefInput ref : list) {
             nodeEntryMapper.insert(new NodeEntry(ref.mindmapId(), ref.nodeId(), entryId));
+        }
+        if (liveEventHub != null) {
+            Set<Long> touchedMindmaps = new LinkedHashSet<>();
+            for (NodeRefInput ref : list) {
+                touchedMindmaps.add(ref.mindmapId());
+            }
+            if (touchedMindmaps.isEmpty()) {
+                liveEventHub.publish(new LiveEventHub.LiveEvent("links", session.getWorkspaceId(), null,
+                        entry.getSessionId(), LocalDateTime.now().toString()));
+            } else {
+                for (Long mmId : touchedMindmaps) {
+                    liveEventHub.publish(new LiveEventHub.LiveEvent("links", session.getWorkspaceId(), mmId,
+                            entry.getSessionId(), LocalDateTime.now().toString()));
+                }
+            }
         }
         return entryNodes(entryId);
     }
@@ -388,6 +430,10 @@ public class NodeEntryService {
     }
 
     // ==================== 对外结构 ====================
+
+    /** 节点卡片类型汇总徽标（type + count）。 */
+    public record NodeTypeBadge(String type, int count) {
+    }
 
     /** 节点挂接的条目详情。 */
     public record LinkedEntry(Long entryId, Long sessionId, String sessionTitle, Integer seq, String type,

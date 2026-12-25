@@ -3,13 +3,16 @@
 // 数据流：提交经 data.onUpdateLabel → store updateEdgeLabel（统一 apply：撤销/重做 + 防抖保存，08 §4.3）。
 // 注意：EdgeLabelRenderer 依赖 React Flow 内部 store（无 store 返回 null），故标签编辑框拆成
 // EdgeLabelEditor 纯展示组件单独导出，便于脱离 React Flow 上下文单测交互逻辑。
-import { useCallback, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, type Edge, type EdgeProps } from '@xyflow/react'
 import './mindmap.css'
 
 export type FreeEdgeData = {
   /** 提交标签（空白 = 清除）。 */
   onUpdateLabel: (edgeId: string, label: string) => void
+  /** 外部（右键菜单）请求进入编辑态的递增信号或布尔标记。 */
+  forceEdit?: boolean
+  onEditDone?: () => void
 }
 
 export type FreeRFEdge = Edge<FreeEdgeData, 'free'>
@@ -89,6 +92,13 @@ export function FreeEdge({
     targetPosition,
   })
 
+  useEffect(() => {
+    if (data?.forceEdit) {
+      cancelledRef.current = false
+      setEditing(true)
+    }
+  }, [data?.forceEdit])
+
   const startEdit = useCallback(() => {
     cancelledRef.current = false
     setEditing(true)
@@ -99,6 +109,7 @@ export function FreeEdge({
       if (cancelledRef.current) return
       setEditing(false)
       data?.onUpdateLabel(id, draft)
+      data?.onEditDone?.()
     },
     [data, id],
   )
@@ -106,7 +117,8 @@ export function FreeEdge({
   const cancel = useCallback(() => {
     cancelledRef.current = true
     setEditing(false)
-  }, [])
+    data?.onEditDone?.()
+  }, [data])
 
   return (
     <g onDoubleClick={startEdit}>

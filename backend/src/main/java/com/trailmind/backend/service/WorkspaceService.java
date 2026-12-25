@@ -9,6 +9,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
@@ -50,6 +52,7 @@ public class WorkspaceService {
         w.setName(validateName(name));
         w.setDescription(description);
         w.setRepoPath(validateRepoPath(repoPath));
+        w.setUpdatedAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
         mapper.updateById(w);
         // 重命名不影响计数，但响应需带计数：selectById 不填充 mindmapCount/sessionCount（@TableField(exist=false)），
         // 直接返回 w 会让前端列表项计数归零（07 §17 修复二遗留的重命名路径）。改回带计数的单行查询。

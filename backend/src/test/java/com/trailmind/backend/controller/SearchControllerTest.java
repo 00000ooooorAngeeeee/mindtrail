@@ -17,9 +17,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 全局搜索真实 MySQL 全链路往返（M4 任务一验收，07 §7 + 09 风险「验收用例覆盖中文短词」）：
- * FULLTEXT ngram 命中（多字词、导图节点文本/条目正文）、会话标题 LIKE 命中、
- * 单字 LIKE 兜底、type/workspaceId 过滤、片段与节点定位回填、参数校验 400。
+ * 全局搜索真实 SQLite 全链路往返（C 档位 FTS5 trigram 验收）：
+ * ≥3 字 FTS5 命中（导图节点文本/条目正文）、会话标题 LIKE 命中、2 字/单字 LIKE 兜底、
+ * 英文大小写不敏感、删除后 FTS5 同步清除、type/workspaceId 过滤、片段与节点定位回填、参数校验 400。
  * 关键词含时间戳保证唯一，规避服务层 30s 结果缓存跨用例串扰。
  */
 @SpringBootTest
@@ -102,11 +102,32 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.data.mindmaps.length()").value(0))
                 .andExpect(jsonPath("$.data.sessions.length()").value(0));
 
-        // 3) 单字 LIKE 兜底（ngram 无法索引单字；workspaceId 圈定范围保证确定性）
+        // 3) 单字 LIKE 兜底（trigram 无法索引单字；workspaceId 圈定范围保证确定性）
         mockMvc.perform(get("/api/v1/search").param("q", rareChar).param("workspaceId", String.valueOf(wid)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.entries.length()").value(1))
                 .andExpect(jsonPath("$.data.entries[0].snippet").value(org.hamcrest.Matchers.containsString(rareChar)));
+
+        // 3b) 两字 LIKE 兜底（trigram 无法索引 2 字词）：kw 前两字在本工作区三类均命中
+        mockMvc.perform(get("/api/v1/search").param("q", kw.substring(0, 2)).param("workspaceId", String.valueOf(wid)))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.mindmaps.length()").value(1))
+                .andExpect(jsonPath("$.data.entries.length()").value(1))
+                .andExpect(jsonPath("$.data.sessions.length()").value(1));
+
+        // 3c) 英文大小写不敏感 + 删除后 FTS5 同步清除（无幽灵命中）
+        String en = "Zeta" + System.currentTimeMillis();
+        mockMvc.perform(post("/api/v1/sessions/" + sid + "/entries").contentType(JSON)
+                        .content("{\"type\":\"note\",\"contentMd\":\"note " + en.toUpperCase() + " end\"}"))
+                .andExpect(jsonPath("$.code").value(0));
+        long enId = jdbc.queryForObject(
+                "SELECT id FROM entry WHERE session_id = ? AND content_md LIKE '%" + en.toUpperCase() + "%'", Long.class, sid);
+        mockMvc.perform(get("/api/v1/search").param("q", en.toLowerCase()).param("workspaceId", String.valueOf(wid)))
+                .andExpect(jsonPath("$.data.entries.length()").value(1))
+                .andExpect(jsonPath("$.data.entries[0].id").value(enId));
+        mockMvc.perform(delete("/api/v1/entries/" + enId)).andExpect(jsonPath("$.code").value(0));
+        mockMvc.perform(get("/api/v1/search").param("q", en).param("workspaceId", String.valueOf(wid)))
+                .andExpect(jsonPath("$.data.entries.length()").value(0));
 
         // 4) workspaceId 过滤负例：其它工作区搜同词 → 空结果
         mockMvc.perform(get("/api/v1/search").param("q", kw).param("workspaceId", String.valueOf(otherWid)))

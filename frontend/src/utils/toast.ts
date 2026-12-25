@@ -1,7 +1,8 @@
 /**
  * 轻提示 toast（v1.2 P2「删除内容时采用带撤销操作的轻提示」）：
  * 模块级 toast 存储 + 订阅，不依赖 React，便于单测（注入假定时器）。
- * 由 components/Toaster.tsx 订阅渲染；utils/undoDelete.ts 用于「删除撤销」提示。
+ * 由 components/QuickRecordBar.tsx 订阅渲染在底部 72px 状态栏（原右下角悬浮 Toaster 已退休）；
+ * utils/undoDelete.ts 用于「删除撤销」提示。
  *
  * 设计：toast 不可变快照（每次 show/dismiss 重建数组），订阅者收快照引用；
  * 自动消失用 setTimeout 映射，撤销/手动关闭即清 timer。

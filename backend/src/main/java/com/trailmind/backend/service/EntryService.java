@@ -1,6 +1,7 @@
 package com.trailmind.backend.service;
 
 import com.trailmind.backend.common.BadRequestException;
+import com.trailmind.backend.common.LiveEventHub;
 import com.trailmind.backend.common.NotFoundException;
 import com.trailmind.backend.entity.Entry;
 import com.trailmind.backend.entity.EntryCommit;
@@ -14,10 +15,12 @@ import com.trailmind.backend.repository.EntryTagMapper;
 import com.trailmind.backend.repository.NodeEntryMapper;
 import com.trailmind.backend.repository.SessionMapper;
 import com.trailmind.backend.repository.TagMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -60,6 +63,7 @@ public class EntryService {
     private final EntryCommitMapper entryCommitMapper;
     private final NodeEntryMapper nodeEntryMapper;
     private final GitRepoService gitRepoService;
+    private LiveEventHub liveEventHub;
 
     public EntryService(EntryMapper entryMapper, SessionMapper sessionMapper,
                         TagMapper tagMapper, EntryTagMapper entryTagMapper,
@@ -72,6 +76,18 @@ public class EntryService {
         this.entryCommitMapper = entryCommitMapper;
         this.nodeEntryMapper = nodeEntryMapper;
         this.gitRepoService = gitRepoService;
+    }
+
+    @Autowired(required = false)
+    public void setLiveEventHub(LiveEventHub liveEventHub) {
+        this.liveEventHub = liveEventHub;
+    }
+
+    private void publishSessionEvent(Long workspaceId, Long sessionId) {
+        if (liveEventHub != null) {
+            liveEventHub.publish(new LiveEventHub.LiveEvent("session", workspaceId, null, sessionId,
+                    LocalDateTime.now().toString()));
+        }
     }
 
     @Transactional
@@ -107,6 +123,7 @@ public class EntryService {
             e.setCommits(bind(e.getId(), commitHashes)); // 04 §5：追加条目可携带 commitHashes
         }
         e.setTags(names);
+        publishSessionEvent(session.getWorkspaceId(), sessionId);
         return e;
     }
 
@@ -149,23 +166,29 @@ public class EntryService {
             linkTags(entryId, session.getWorkspaceId(), normalizeTags(tags));
         }
         if (createdAt != null) {
-            e.setCreatedAt(createdAt); // C2.4 补记时间（updated_at 由 DB ON UPDATE 推进）
+            e.setCreatedAt(createdAt); // C2.4 补记时间
         }
+        e.setUpdatedAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
         entryMapper.updateById(e);
         e.setTags(entryTagMapper.selectNamesByEntry(entryId));
+        Session s = sessionMapper.selectById(e.getSessionId());
+        publishSessionEvent(s == null ? null : s.getWorkspaceId(), e.getSessionId());
         return e;
     }
 
     @Transactional
     public void delete(Long entryId) {
-        if (entryMapper.selectById(entryId) == null) {
+        Entry e = entryMapper.selectById(entryId);
+        if (e == null) {
             throw new NotFoundException("条目不存在");
         }
+        Session s = sessionMapper.selectById(e.getSessionId());
         // 子先于父：先清关联表，再删条目（无物理外键，service 层显式处理，05 §3）
         entryMapper.deleteEntryTagsByEntry(entryId);
         entryMapper.deleteEntryCommitsByEntry(entryId);
         nodeEntryMapper.deleteByEntry(entryId); // v1.1 联动：条目删除级联清理其节点引用
         entryMapper.deleteById(entryId);
+        publishSessionEvent(s == null ? null : s.getWorkspaceId(), e.getSessionId());
     }
 
     /**
@@ -207,19 +230,25 @@ public class EntryService {
             entryCommitMapper.insert(ec);
             bound.add(hash);
         }
+        if (!bound.isEmpty()) {
+            publishSessionEvent(session.getWorkspaceId(), session.getId());
+        }
         return bound;
     }
 
     /** 解绑（04 §5 DELETE /entries/{id}/commits/{hash}）；关系不存在 → 404。 */
     @Transactional
     public void unbind(Long entryId, String commitHash) {
-        if (entryMapper.selectById(entryId) == null) {
+        Entry e = entryMapper.selectById(entryId);
+        if (e == null) {
             throw new NotFoundException("条目不存在");
         }
         String hash = normalizeHash(commitHash);
         if (entryCommitMapper.deleteByEntryAndHash(entryId, hash) == 0) {
             throw new NotFoundException("该提交未绑定到此条目");
         }
+        Session s = sessionMapper.selectById(e.getSessionId());
+        publishSessionEvent(s == null ? null : s.getWorkspaceId(), e.getSessionId());
     }
 
     /** 会话内全部绑定关系（Git 面板与「未绑定缓冲」计算用，06 §5）。 */

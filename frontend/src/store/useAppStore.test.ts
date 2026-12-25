@@ -12,7 +12,6 @@ vi.mock('../api/workspaces', () => ({
   createWorkspace: vi.fn(),
   updateWorkspace: vi.fn(),
   deleteWorkspace: vi.fn(),
-  batchDeleteWorkspaces: vi.fn(),
 }))
 
 const updateMock = vi.mocked(workspacesApi.updateWorkspace)

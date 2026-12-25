@@ -10,10 +10,10 @@ describe('EmptyGuide 新工作区空态引导（03 §7.1，M4 任务五）', () 
     expect(screen.getByRole('button', { name: /新建第一张导图/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /开始第一次会话/ })).toBeInTheDocument()
     expect(screen.getByText('30 秒快速上手')).toBeInTheDocument()
-    // 快速上手步骤：建导图 → 开会话 → 搜索复盘
-    expect(screen.getByText(/双击空白处或选中节点按/)).toBeInTheDocument()
-    expect(screen.getByText(/用底部快速记录框写条目/)).toBeInTheDocument()
-    expect(screen.getByText(/全局搜索，会话结束前导出/)).toBeInTheDocument()
+    // 快速上手步骤：右缘/右键 → 检视栏与纸带拖拽 → 快速记录与搜索
+    expect(screen.getByText(/悬停节点右侧点击/)).toBeInTheDocument()
+    expect(screen.getByText(/点击右侧检视栏直接修改节点标题/)).toBeInTheDocument()
+    expect(screen.getByText(/用底部快速记录条随时记录过程/)).toBeInTheDocument()
   })
 
   it('点击「新建第一张导图」回调，且不会误触会话入口', () => {

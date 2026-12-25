@@ -79,4 +79,9 @@ describe('previewLine 候选条目单行预览', () => {
     expect(previewLine(null)).toBe('')
     expect(previewLine('  \n  ')).toBe('')
   })
+
+  it('清理常见 Markdown 标记（粗体、行内代码、标题前缀）', () => {
+    expect(previewLine('## **完成 `路线A` 改造**')).toBe('完成 路线A 改造')
+    expect(previewLine('- **关键拍板**')).toBe('关键拍板')
+  })
 })

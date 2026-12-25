@@ -1,98 +1,140 @@
--- 思迹 TrailMind 数据库 schema（幂等，可重复执行）
--- 字符集统一 utf8mb4，排序规则 utf8mb4_unicode_ci（依赖库级默认，建库见 application.yml createDatabaseIfNotExist）
+-- 思迹 TrailMind SQLite 数据库 schema（幂等，可重复执行；由 SqliteSchemaInitializer 切分执行）
+-- 完整保留 9 张逻辑业务表与列名，保证 trailmind-backup v1 备份格式 100% 兼容。
+-- 时间列统一使用 datetime('now', 'localtime')，与 Java LocalDateTime.now() 本地时间保持一致（避免 SQLite CURRENT_TIMESTAMP 的 UTC 偏移）。
 
 CREATE TABLE IF NOT EXISTS workspace (
-  id          BIGINT       NOT NULL AUTO_INCREMENT,
-  name        VARCHAR(100) NOT NULL COMMENT '工作区名称',
-  description TEXT         NULL COMMENT '描述',
-  repo_path   VARCHAR(500) NULL COMMENT '关联 Git 仓库绝对路径（可选）',
-  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_workspace_updated (updated_at)
-) ENGINE=InnoDB COMMENT='工作区（=一个项目）';
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT    NOT NULL,
+  description TEXT    NULL,
+  repo_path   TEXT    NULL,
+  created_at  TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at  TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_updated ON workspace (updated_at);
 
 CREATE TABLE IF NOT EXISTS mindmap (
-  id           BIGINT       NOT NULL AUTO_INCREMENT,
-  workspace_id BIGINT       NOT NULL,
-  name         VARCHAR(100) NOT NULL COMMENT '导图名称',
-  content_json JSON         NOT NULL COMMENT '整图数据，结构见 docs/05 §4',
-  search_text  VARCHAR(8000) NOT NULL DEFAULT '' COMMENT '冗余文本：所有节点文本+标签+名称，供全文搜索',
-  node_count   INT          NOT NULL DEFAULT 0 COMMENT '节点数（冗余统计）',
-  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_mindmap_workspace (workspace_id),
-  FULLTEXT KEY ft_mindmap_search (search_text) WITH PARSER ngram
-) ENGINE=InnoDB COMMENT='思维导图（整图 JSON 存储）';
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id INTEGER NOT NULL,
+  name         TEXT    NOT NULL,
+  content_json TEXT    NOT NULL,
+  search_text  TEXT    NOT NULL DEFAULT '',
+  node_count   INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at   TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_mindmap_workspace ON mindmap (workspace_id);
 
 CREATE TABLE IF NOT EXISTS session (
-  id           BIGINT       NOT NULL AUTO_INCREMENT,
-  workspace_id BIGINT       NOT NULL,
-  title        VARCHAR(200) NOT NULL COMMENT '会话标题',
-  status       ENUM('active','completed') NOT NULL DEFAULT 'active',
-  repo_path    VARCHAR(500) NULL COMMENT '会话级 Git 仓库路径，覆盖工作区设置',
-  start_head   CHAR(40)     NULL COMMENT '会话开始时仓库 HEAD（用于提交感知）',
-  end_head     CHAR(40)     NULL COMMENT '会话结束时 HEAD',
-  summary      TEXT         NULL COMMENT '结束总结（渲染为 review 条目）',
-  started_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  ended_at     DATETIME     NULL,
-  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_session_workspace (workspace_id),
-  KEY idx_session_status (status)
-) ENGINE=InnoDB COMMENT='vibecoding 记录会话';
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id INTEGER NOT NULL,
+  title        TEXT    NOT NULL,
+  status       TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed')),
+  repo_path    TEXT    NULL,
+  start_head   TEXT    NULL,
+  end_head     TEXT    NULL,
+  summary      TEXT    NULL,
+  started_at   TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+  ended_at     TEXT    NULL,
+  created_at   TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at   TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_workspace ON session (workspace_id);
+CREATE INDEX IF NOT EXISTS idx_session_status ON session (status);
 
 CREATE TABLE IF NOT EXISTS entry (
-  id         BIGINT       NOT NULL AUTO_INCREMENT,
-  session_id BIGINT       NOT NULL,
-  seq        INT          NOT NULL COMMENT '会话内序号（时间线顺序），从 1 递增',
-  type       VARCHAR(20)  NOT NULL COMMENT 'goal|context|prompt|action|artifact|decision|error|test|review|next|note',
-  content_md TEXT         NOT NULL COMMENT 'Markdown 正文',
-  created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录创建时间（可手动补记）',
-  updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_entry_session_seq (session_id, seq),
-  FULLTEXT KEY ft_entry_content (content_md) WITH PARSER ngram
-) ENGINE=InnoDB COMMENT='时间线条目';
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL,
+  seq        INTEGER NOT NULL,
+  type       TEXT    NOT NULL,
+  content_md TEXT    NOT NULL,
+  created_at TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updated_at TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_entry_session_seq ON entry (session_id, seq);
 
 CREATE TABLE IF NOT EXISTS tag (
-  id           BIGINT      NOT NULL AUTO_INCREMENT,
-  workspace_id BIGINT      NOT NULL,
-  name         VARCHAR(50) NOT NULL,
-  created_at   DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_tag_workspace_name (workspace_id, name)
-) ENGINE=InnoDB COMMENT='标签（工作区级）';
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id INTEGER NOT NULL,
+  name         TEXT    NOT NULL,
+  created_at   TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_tag_workspace_name ON tag (workspace_id, name);
 
 CREATE TABLE IF NOT EXISTS entry_tag (
-  entry_id BIGINT NOT NULL,
-  tag_id   BIGINT NOT NULL,
+  entry_id INTEGER NOT NULL,
+  tag_id   INTEGER NOT NULL,
   PRIMARY KEY (entry_id, tag_id)
-) ENGINE=InnoDB COMMENT='条目-标签多对多';
+);
 
 CREATE TABLE IF NOT EXISTS entry_commit (
-  entry_id   BIGINT       NOT NULL,
-  commit_hash CHAR(40)    NOT NULL COMMENT 'Git commit 完整 hash',
-  repo_path  VARCHAR(500) NOT NULL COMMENT '提交来源仓库（多仓库备用）',
-  bound_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (entry_id, commit_hash),
-  KEY idx_commit_repo (repo_path, commit_hash)
-) ENGINE=InnoDB COMMENT='条目-Git 提交绑定';
+  entry_id    INTEGER NOT NULL,
+  commit_hash TEXT    NOT NULL,
+  repo_path   TEXT    NOT NULL,
+  bound_at    TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+  PRIMARY KEY (entry_id, commit_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_commit_repo ON entry_commit (repo_path, commit_hash);
 
 CREATE TABLE IF NOT EXISTS node_entry (
-  mindmap_id BIGINT      NOT NULL,
-  node_id    VARCHAR(64) NOT NULL COMMENT 'content_json 内节点 id（如 n1，docs/05 §4）',
-  entry_id   BIGINT      NOT NULL,
-  created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (mindmap_id, node_id, entry_id),
-  KEY idx_node_entry_entry (entry_id)
-) ENGINE=InnoDB COMMENT='导图节点-条目联动（v1.1 P1：节点挂条目 / 条目引用节点）';
+  mindmap_id INTEGER NOT NULL,
+  node_id    TEXT    NOT NULL,
+  entry_id   INTEGER NOT NULL,
+  created_at TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+  PRIMARY KEY (mindmap_id, node_id, entry_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_node_entry_entry ON node_entry (entry_id);
 
 CREATE TABLE IF NOT EXISTS setting (
-  k          VARCHAR(100) NOT NULL,
-  v          TEXT         NOT NULL,
-  updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (k)
-) ENGINE=InnoDB COMMENT='应用设置';
+  k          TEXT PRIMARY KEY,
+  v          TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- FTS5 外部内容全文索引（trigram 分词器支持 ≥3 字符中英文子串检索；1-2 字符由 SearchQueryUtil 走 LIKE 兜底）
+
+CREATE VIRTUAL TABLE IF NOT EXISTS mindmap_fts USING fts5(
+  search_text,
+  content='mindmap',
+  content_rowid='id',
+  tokenize='trigram'
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS entry_fts USING fts5(
+  content_md,
+  content='entry',
+  content_rowid='id',
+  tokenize='trigram'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_mindmap_ai AFTER INSERT ON mindmap BEGIN
+  INSERT INTO mindmap_fts(rowid, search_text) VALUES (new.id, new.search_text);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_mindmap_ad AFTER DELETE ON mindmap BEGIN
+  INSERT INTO mindmap_fts(mindmap_fts, rowid, search_text) VALUES ('delete', old.id, old.search_text);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_mindmap_au AFTER UPDATE OF search_text ON mindmap BEGIN
+  INSERT INTO mindmap_fts(mindmap_fts, rowid, search_text) VALUES ('delete', old.id, old.search_text);
+  INSERT INTO mindmap_fts(rowid, search_text) VALUES (new.id, new.search_text);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_entry_ai AFTER INSERT ON entry BEGIN
+  INSERT INTO entry_fts(rowid, content_md) VALUES (new.id, new.content_md);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_entry_ad AFTER DELETE ON entry BEGIN
+  INSERT INTO entry_fts(entry_fts, rowid, content_md) VALUES ('delete', old.id, old.content_md);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_entry_au AFTER UPDATE OF content_md ON entry BEGIN
+  INSERT INTO entry_fts(entry_fts, rowid, content_md) VALUES ('delete', old.id, old.content_md);
+  INSERT INTO entry_fts(rowid, content_md) VALUES (new.id, new.content_md);
+END;

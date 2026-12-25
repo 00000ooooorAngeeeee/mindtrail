@@ -10,6 +10,7 @@ import {
   type SearchSessionHit,
 } from '../../api/types'
 import { ENTRY_TYPE_LABELS } from '../../api/types'
+import { IconMindmap, IconSession } from '../../components/Icons'
 import { splitHighlight, tokenizeQuery } from './highlight'
 import './search.css'
 
@@ -33,18 +34,16 @@ const DEBOUNCE_MS = 300
 export function SearchOverlay({
   onClose,
   onNavigate,
-  onBrowseTags,
 }: {
   onClose: () => void
   onNavigate: (target: SearchNavigateTarget) => void
-  /** 无结果空态（03 §7.3）：标签快速过滤入口回调，由 App 跳转到工作区标签面板。 */
-  onBrowseTags?: () => void
 }) {
   const [q, setQ] = useState('')
   const [tab, setTab] = useState<Tab>('all')
   const [results, setResults] = useState<SearchResults | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -86,10 +85,55 @@ export function SearchOverlay({
     [results],
   )
 
+  const flatTargets = useMemo<SearchNavigateTarget[]>(() => {
+    if (!results) return []
+    const mm = results.mindmaps.map((hit): SearchNavigateTarget => ({
+      kind: 'mindmap',
+      workspaceId: hit.workspaceId,
+      mindmapId: hit.id,
+      nodeId: hit.nodeId,
+    }))
+    const en = results.entries.map((hit): SearchNavigateTarget => ({
+      kind: 'entry',
+      workspaceId: hit.workspaceId,
+      sessionId: hit.sessionId,
+      entryId: hit.id,
+      seq: hit.seq,
+    }))
+    const ss = results.sessions.map((hit): SearchNavigateTarget => ({
+      kind: 'session',
+      workspaceId: hit.workspaceId,
+      sessionId: hit.id,
+    }))
+    if (tab === 'mindmap') return mm
+    if (tab === 'entry') return en
+    if (tab === 'session') return ss
+    return [...mm, ...en, ...ss]
+  }, [results, tab])
+
+  useEffect(() => {
+    setActiveIndex(0)
+  }, [results, tab])
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault()
       onClose()
+      return
+    }
+    if (flatTargets.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setActiveIndex((prev) => (prev + 1) % flatTargets.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActiveIndex((prev) => (prev - 1 + flatTargets.length) % flatTargets.length)
+    } else if (e.key === 'Enter') {
+      const target = flatTargets[activeIndex]
+      if (target) {
+        e.preventDefault()
+        onNavigate(target)
+      }
     }
   }
 
@@ -133,46 +177,84 @@ export function SearchOverlay({
           {!loading && !error && results && counts.all === 0 && (
             <div className="cmdk-empty">
               <p className="cmdk-hint">未找到，试试其他关键词</p>
-              {onBrowseTags && (
-                <button className="cmdk-browse-tags" onClick={onBrowseTags}>
-                  按标签浏览（快速过滤入口）
-                </button>
-              )}
             </div>
           )}
           {!loading && !error && results && counts.all > 0 && (
             <ul className="cmdk-list">
               {tab === 'all' ? (
                 <>
-                  {counts.mindmap > 0 && (
-                    <SectionHeader label="导图" count={counts.mindmap} />
-                  )}
-                  {tab === 'all' &&
-                    results.mindmaps.map((hit) => (
-                      <MindmapRow key={`m${hit.id}`} hit={hit} tokens={tokens} onNavigate={onNavigate} />
-                    ))}
-                  {tab === 'all' && counts.entry > 0 && <SectionHeader label="条目" count={counts.entry} />}
-                  {tab === 'all' &&
-                    results.entries.map((hit) => (
-                      <EntryRow key={`e${hit.id}`} hit={hit} tokens={tokens} onNavigate={onNavigate} />
-                    ))}
-                  {tab === 'all' && counts.session > 0 && <SectionHeader label="会话" count={counts.session} />}
-                  {tab === 'all' &&
-                    results.sessions.map((hit) => (
-                      <SessionRow key={`s${hit.id}`} hit={hit} tokens={tokens} onNavigate={onNavigate} />
-                    ))}
+                  {counts.mindmap > 0 && <SectionHeader label="导图" count={counts.mindmap} />}
+                  {results.mindmaps.map((hit, i) => (
+                    <MindmapRow
+                      key={`m${hit.id}`}
+                      hit={hit}
+                      tokens={tokens}
+                      selected={activeIndex === i}
+                      onHover={() => setActiveIndex(i)}
+                      onNavigate={onNavigate}
+                    />
+                  ))}
+                  {counts.entry > 0 && <SectionHeader label="条目" count={counts.entry} />}
+                  {results.entries.map((hit, i) => {
+                    const idx = results.mindmaps.length + i
+                    return (
+                      <EntryRow
+                        key={`e${hit.id}`}
+                        hit={hit}
+                        tokens={tokens}
+                        selected={activeIndex === idx}
+                        onHover={() => setActiveIndex(idx)}
+                        onNavigate={onNavigate}
+                      />
+                    )
+                  })}
+                  {counts.session > 0 && <SectionHeader label="会话" count={counts.session} />}
+                  {results.sessions.map((hit, i) => {
+                    const idx = results.mindmaps.length + results.entries.length + i
+                    return (
+                      <SessionRow
+                        key={`s${hit.id}`}
+                        hit={hit}
+                        tokens={tokens}
+                        selected={activeIndex === idx}
+                        onHover={() => setActiveIndex(idx)}
+                        onNavigate={onNavigate}
+                      />
+                    )
+                  })}
                 </>
               ) : tab === 'mindmap' ? (
-                results.mindmaps.map((hit) => (
-                  <MindmapRow key={`m${hit.id}`} hit={hit} tokens={tokens} onNavigate={onNavigate} />
+                results.mindmaps.map((hit, i) => (
+                  <MindmapRow
+                    key={`m${hit.id}`}
+                    hit={hit}
+                    tokens={tokens}
+                    selected={activeIndex === i}
+                    onHover={() => setActiveIndex(i)}
+                    onNavigate={onNavigate}
+                  />
                 ))
               ) : tab === 'entry' ? (
-                results.entries.map((hit) => (
-                  <EntryRow key={`e${hit.id}`} hit={hit} tokens={tokens} onNavigate={onNavigate} />
+                results.entries.map((hit, i) => (
+                  <EntryRow
+                    key={`e${hit.id}`}
+                    hit={hit}
+                    tokens={tokens}
+                    selected={activeIndex === i}
+                    onHover={() => setActiveIndex(i)}
+                    onNavigate={onNavigate}
+                  />
                 ))
               ) : (
-                results.sessions.map((hit) => (
-                  <SessionRow key={`s${hit.id}`} hit={hit} tokens={tokens} onNavigate={onNavigate} />
+                results.sessions.map((hit, i) => (
+                  <SessionRow
+                    key={`s${hit.id}`}
+                    hit={hit}
+                    tokens={tokens}
+                    selected={activeIndex === i}
+                    onHover={() => setActiveIndex(i)}
+                    onNavigate={onNavigate}
+                  />
                 ))
               )}
             </ul>
@@ -210,21 +292,28 @@ function Highlighted({ text, tokens }: { text: string; tokens: string[] }) {
 function MindmapRow({
   hit,
   tokens,
+  selected,
+  onHover,
   onNavigate,
 }: {
   hit: SearchMindmapHit
   tokens: string[]
+  selected: boolean
+  onHover: () => void
   onNavigate: (t: SearchNavigateTarget) => void
 }) {
   return (
-    <li>
+    <li aria-selected={selected} onMouseEnter={onHover}>
       <button
         className="cmdk-hit"
         aria-label={hit.name}
         onClick={() => onNavigate({ kind: 'mindmap', workspaceId: hit.workspaceId, mindmapId: hit.id, nodeId: hit.nodeId })}
       >
         <span className="cmdk-hit-title">
-          🗺 <Highlighted text={hit.name} tokens={tokens} />
+          <IconMindmap size={13} className="cmdk-hit-icon" />
+          <span>
+            <Highlighted text={hit.name} tokens={tokens} />
+          </span>
         </span>
         <span className="cmdk-hit-snippet">
           <Highlighted text={hit.snippet} tokens={tokens} />
@@ -240,14 +329,18 @@ function MindmapRow({
 function EntryRow({
   hit,
   tokens,
+  selected,
+  onHover,
   onNavigate,
 }: {
   hit: SearchEntryHit
   tokens: string[]
+  selected: boolean
+  onHover: () => void
   onNavigate: (t: SearchNavigateTarget) => void
 }) {
   return (
-    <li>
+    <li aria-selected={selected} onMouseEnter={onHover}>
       <button
         className="cmdk-hit"
         aria-label={`#${hit.seq} ${ENTRY_TYPE_LABELS[hit.type]} ${hit.sessionTitle}`}
@@ -276,21 +369,28 @@ function EntryRow({
 function SessionRow({
   hit,
   tokens,
+  selected,
+  onHover,
   onNavigate,
 }: {
   hit: SearchSessionHit
   tokens: string[]
+  selected: boolean
+  onHover: () => void
   onNavigate: (t: SearchNavigateTarget) => void
 }) {
   return (
-    <li>
+    <li aria-selected={selected} onMouseEnter={onHover}>
       <button
         className="cmdk-hit"
         aria-label={hit.title}
         onClick={() => onNavigate({ kind: 'session', workspaceId: hit.workspaceId, sessionId: hit.id })}
       >
         <span className="cmdk-hit-title">
-          💬 <Highlighted text={hit.title} tokens={tokens} />
+          <IconSession size={13} className="cmdk-hit-icon" />
+          <span>
+            <Highlighted text={hit.title} tokens={tokens} />
+          </span>
         </span>
         <span className="cmdk-hit-meta">
           {hit.workspaceName} · {hit.status === 'completed' ? '已完成' : '进行中'}

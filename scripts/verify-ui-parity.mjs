@@ -106,7 +106,19 @@ export function buildParityChecks(proto, app) {
     ]),
   )
 
-  // 5. 无动画/过渡（原型 README §2/§9：全站无 animation/transition）
+  // 5. 导图实际渲染连线断言（防「Handle 未挂载导致连线全丢仍 50/50 通过」假阳性）
+  if (typeof app?.edgePathCount === 'number' && typeof proto?.edgePathCount === 'number') {
+    checks.push({
+      name: '导图连线渲染数量（>= 原型连线数）',
+      ok: app.edgePathCount >= proto.edgePathCount && app.edgePathCount > 0,
+      detail:
+        app.edgePathCount >= proto.edgePathCount && app.edgePathCount > 0
+          ? `${app.edgePathCount} >= ${proto.edgePathCount}`
+          : `产品 ${app.edgePathCount} < 原型 ${proto.edgePathCount}`,
+    })
+  }
+
+  // 6. 无动画/过渡（原型 README §2/§9：全站无 animation/transition）
   for (const sel of ['.titlebar', '.workspace', '.sidebar', '.capture', '.tape', '.canvas-bar']) {
     const item = app?.motion?.[sel]
     if (!item) continue
@@ -327,6 +339,7 @@ const COLLECT_METRICS = `(() => {
     plainNodeBg: plainNodeCard ? getComputedStyle(plainNodeCard).backgroundColor : null,
     tokens,
     motion,
+    edgePathCount: document.querySelectorAll('.react-flow__edge path.react-flow__edge-path, svg.edges path.edge').length,
   };
 })()`
 

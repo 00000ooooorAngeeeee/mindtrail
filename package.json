@@ -13,6 +13,7 @@
     "package:backend": "node scripts/package-backend.mjs",
     "package:installer": "node scripts/package-installer.mjs",
     "test:scripts": "node --test scripts/test/*.test.mjs",
+    "test:mcp": "node --test mcp/test/*.test.mjs",
     "verify": "node scripts/verify.mjs",
     "verify:ui": "node scripts/verify-ui-parity.mjs"
   }

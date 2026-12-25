@@ -2,11 +2,13 @@ package com.trailmind.backend.service;
 
 import com.trailmind.backend.common.BadRequestException;
 import com.trailmind.backend.common.ConflictException;
+import com.trailmind.backend.common.LiveEventHub;
 import com.trailmind.backend.common.NotFoundException;
 import com.trailmind.backend.entity.Mindmap;
 import com.trailmind.backend.repository.MindmapMapper;
 import com.trailmind.backend.repository.NodeEntryMapper;
 import com.trailmind.backend.repository.WorkspaceMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,7 @@ public class MindmapService {
     private final WorkspaceMapper workspaceMapper;
     private final NodeEntryMapper nodeEntryMapper;
     private final NodeEntryService nodeEntryService;
+    private LiveEventHub liveEventHub;
 
     public MindmapService(MindmapMapper mapper, WorkspaceMapper workspaceMapper,
                           NodeEntryMapper nodeEntryMapper, NodeEntryService nodeEntryService) {
@@ -32,6 +35,11 @@ public class MindmapService {
         this.workspaceMapper = workspaceMapper;
         this.nodeEntryMapper = nodeEntryMapper;
         this.nodeEntryService = nodeEntryService;
+    }
+
+    @Autowired(required = false)
+    public void setLiveEventHub(LiveEventHub liveEventHub) {
+        this.liveEventHub = liveEventHub;
     }
 
     public Mindmap create(Long workspaceId, String name, String contentJson) {
@@ -74,7 +82,12 @@ public class MindmapService {
         mapper.updateContent(id, contentJson, summary.searchText(), summary.nodeCount());
         // v1.1 联动：差异清理已删除节点的挂接（撤销恢复由「保存前撤销不落库」保证不误伤，05 §4）
         nodeEntryService.cleanupRemovedNodes(id, existing.getContentJson(), contentJson);
-        return get(id); // 回查，拿到 MySQL ON UPDATE 推进后的 updatedAt
+        Mindmap saved = get(id); // 回查，拿到 MySQL ON UPDATE 推进后的 updatedAt
+        if (liveEventHub != null) {
+            liveEventHub.publish(new LiveEventHub.LiveEvent("mindmap", saved.getWorkspaceId(), id, null,
+                    saved.getUpdatedAt() == null ? null : saved.getUpdatedAt().toString()));
+        }
+        return saved;
     }
 
     /** 导图重命名（PRD B4）：同步重算 search_text 的 name 部分（05 §4 保存语义，搜索可命中新名）。 */

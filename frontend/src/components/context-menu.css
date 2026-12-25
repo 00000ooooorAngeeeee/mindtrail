@@ -1,0 +1,104 @@
+/* 全局桌面级右键上下文菜单（暖白细边框，办公静音版，无动效） */
+
+.ctx-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 176px;
+  max-width: 240px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 12px;
+  user-select: none;
+}
+
+.ctx-item {
+  width: 100%;
+  min-height: 29px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 5px 10px;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctx-item:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.ctx-item.danger {
+  color: var(--clay);
+}
+
+.ctx-item.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--clay);
+}
+
+.ctx-item:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.ctx-item-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ctx-item-hint {
+  font: 11px/1 var(--mono);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.ctx-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+.ctx-row-block {
+  padding: 5px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ctx-row-label {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.ctx-colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ctx-color-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+  padding: 0;
+}
+
+.ctx-color-dot.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

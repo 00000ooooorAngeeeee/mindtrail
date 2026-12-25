@@ -74,6 +74,7 @@ function fixture(overrides = {}) {
       '.tape': { animationName: 'none', transitionDuration: '0s' },
       '.canvas-bar': { animationName: 'none', transitionDuration: '0s' },
     },
+    edgePathCount: 5,
     ...overrides,
   }
 }
@@ -100,6 +101,13 @@ test('buildParityChecks：出现动画/过渡会失败', () => {
   const summary = summarizeParity(buildParityChecks(fixture(), app))
   assert.strictEqual(summary.pass, false)
   assert.match(summary.message, /无动画（\.sidebar）/)
+})
+
+test('buildParityChecks：连线渲染缺失会失败', () => {
+  const app = fixture({ edgePathCount: 0 })
+  const summary = summarizeParity(buildParityChecks(fixture(), app))
+  assert.strictEqual(summary.pass, false)
+  assert.match(summary.message, /导图连线渲染数量/)
 })
 
 test('summarizeParity：统计通过数', () => {

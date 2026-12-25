@@ -1,22 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
+import { deleteEntry, updateEntry } from '../../api/entries'
 import { getSessionLinks } from '../../api/linkage'
 import { bindCommits, getCommitDetail, getCommits, getSessionCommits, unbindCommit } from '../../api/git'
-import { exportSessionJson, exportSessionMarkdown, getSession, updateSession } from '../../api/sessions'
-import { filterEntriesByTag, listTags } from '../../api/tags'
+import { exportSessionMarkdown, getSession, updateSession } from '../../api/sessions'
 import {
   ENTRY_TYPE_ICONS,
   ENTRY_TYPE_LABELS,
-  ENTRY_TYPES,
   type BoundCommit,
   type Entry,
   type EntryType,
   type GitCommit,
   type NodeRef,
   type Session,
-  type TagInfo,
-  type TaggedEntry,
 } from '../../api/types'
+import { PRIMARY_ENTRY_TYPES, SHORT_TYPE_LABELS } from '../mindmap/nodeMarkers'
 import { CommitDetailModal } from './CommitDetailModal'
 import { EntryCard } from './EntryCard'
 import { EntryNodeLinkDialog } from '../linkage/EntryNodeLinkDialog'
@@ -30,10 +27,8 @@ import {
   shortHash,
   unboundCommits,
 } from './gitTimeline'
-import { renderMarkdown } from './markdown'
 import { useInfiniteScroll } from './useInfiniteScroll'
 import { formatTime } from './time'
-import { datetimeLocalToIso, isoToDatetimeLocal, nowLocalIso } from './entryTime'
 import { downloadTextFile, sanitizeFileName } from '../../utils/download'
 import '../linkage/linkage.css'
 import './session.css'
@@ -84,26 +79,11 @@ export function SessionView({
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editType, setEditType] = useState<EntryType>('action')
   const [editContent, setEditContent] = useState('')
-  const [editTime, setEditTime] = useState('')
-  // 编辑面板打开时的时间初值：未改动则提交时不带 createdAt（不覆盖原时间）
-  const editTimeInitialRef = useRef('')
-
-  // 插入位置（PRD C2.5）：在目标条目之后插入新条目（内联面板，类型/内容/补记时间）
-  const [insertEntryId, setInsertEntryId] = useState<number | null>(null)
-  const [insertType, setInsertType] = useState<EntryType>('action')
-  const [insertContent, setInsertContent] = useState('')
-  const [insertTime, setInsertTime] = useState('')
 
   // 搜索跳转定位（PRD D2）：高亮中的条目 id；highlightHandledRef 保证同一目标只处理一次。
   const [flashEntryId, setFlashEntryId] = useState<number | null>(null)
   const highlightHandledRef = useRef(false)
   const highlightRowRef = useRef<HTMLLIElement | null>(null)
-
-  // 标签过滤（M4 任务二，PRD D4「会话页按标签过滤」）：工作区标签下拉 + 过滤结果列表（只读）。
-  const [workspaceTags, setWorkspaceTags] = useState<TagInfo[]>([])
-  const [filterTagId, setFilterTagId] = useState<number | null>(null)
-  const [filteredEntries, setFilteredEntries] = useState<TaggedEntry[]>([])
-  const [filterLoading, setFilterLoading] = useState(false)
 
   const [completing, setCompleting] = useState(false)
   const [summaryDraft, setSummaryDraft] = useState('')
@@ -176,31 +156,6 @@ export function SessionView({
     if (!session) return
     onEntryCountChange?.(total)
   }, [session, total, onEntryCountChange])
-
-  // 工作区标签（过滤下拉数据源）。
-  useEffect(() => {
-    const wid = session?.workspaceId
-    if (wid == null) return
-    listTags(wid)
-      .then(setWorkspaceTags)
-      .catch(() => setWorkspaceTags([]))
-  }, [session?.workspaceId])
-
-  // 标签过滤（D4「过滤即时生效」）：选择标签即拉取该标签条目（本会话范围）。
-  useEffect(() => {
-    if (filterTagId == null) {
-      setFilteredEntries([])
-      return
-    }
-    setFilterLoading(true)
-    filterEntriesByTag(filterTagId, sessionId)
-      .then((list) => {
-        setFilteredEntries(list)
-        setError(null)
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : '按标签过滤失败'))
-      .finally(() => setFilterLoading(false))
-  }, [filterTagId, sessionId])
 
   // 搜索跳转定位：目标条目出现在已加载列表后滚动到视野并静态高亮 2s（无动画，原型要求）。
   useEffect(() => {
@@ -354,19 +309,14 @@ export function SessionView({
     }
   }
 
-  /** 导出会话（03 §3.5 头部导出入口，PRD C5）：Markdown 严格 06 §4；JSON 为 trailmind-session-json v1。 */
-  const handleExport = async (kind: 'markdown' | 'json') => {
+  /** 导出会话 Markdown（严格 06 §4 协议）。 */
+  const handleExportMarkdown = async () => {
     if (!session || exporting) return
     setExporting(true)
     try {
       const base = sanitizeFileName(session.title, '会话')
-      if (kind === 'markdown') {
-        const md = await exportSessionMarkdown(sessionId)
-        downloadTextFile(`${base}.md`, md, 'text/markdown;charset=utf-8')
-      } else {
-        const json = await exportSessionJson(sessionId)
-        downloadTextFile(`${base}.json`, JSON.stringify(json, null, 2), 'application/json;charset=utf-8')
-      }
+      const md = await exportSessionMarkdown(sessionId)
+      downloadTextFile(`${base}.md`, md, 'text/markdown;charset=utf-8')
     } catch (e) {
       setError(e instanceof Error ? e.message : '导出失败')
     } finally {
@@ -383,46 +333,11 @@ export function SessionView({
   const submitEdit = async (entry: Entry) => {
     if (!editContent.trim()) return
     try {
-      // PRD C2.4 补记时间：仅当用户改动时间输入才提交 createdAt（未改动保留原时间）
-      const timeIso = datetimeLocalToIso(editTime)
-      const payload: { contentMd: string; type: EntryType; createdAt?: string } = {
-        contentMd: editContent,
-        type: editType,
-      }
-      if (timeIso && editTime !== editTimeInitialRef.current) payload.createdAt = timeIso
-      const updated = await updateEntry(entry.id, payload)
+      const updated = await updateEntry(entry.id, { contentMd: editContent, type: editType })
       setEntries((prev) => prev.map((x) => (x.id === entry.id ? updated : x)))
       setEditingId(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : '编辑条目失败')
-    }
-  }
-
-  /** 打开「插入到该条目之后」面板（PRD C2.5）：已完成会话仅 review/note，其余默认 action；时间默认当前。 */
-  const openInsert = (entry: Entry) => {
-    setInsertEntryId(entry.id)
-    setInsertType(session?.status === 'completed' ? 'review' : 'action')
-    setInsertContent('')
-    setInsertTime(nowLocalIso())
-  }
-
-  /** 插入提交：afterSeq=目标条目 seq（其后条目 seq 重排），成功后重载时间线。 */
-  const submitInsert = async () => {
-    if (insertEntryId == null || !insertContent.trim()) return
-    try {
-      const timeIso = datetimeLocalToIso(insertTime)
-      const payload: { type: EntryType; contentMd: string; afterSeq: number; createdAt?: string } = {
-        type: insertType,
-        contentMd: insertContent,
-        afterSeq: entries.find((e) => e.id === insertEntryId)?.seq ?? 0,
-      }
-      if (timeIso) payload.createdAt = timeIso
-      await addEntry(sessionId, payload)
-      setInsertEntryId(null)
-      setInsertContent('')
-      await load(1) // seq 重排后本地条目序号失效，整体重载（与分页共存的最简正确路径）
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '插入条目失败')
     }
   }
 
@@ -448,7 +363,6 @@ export function SessionView({
   }
 
   const completed = session?.status === 'completed'
-  const typeOptions = completed ? (['review', 'note'] as const) : ENTRY_TYPES
 
   if (loading && !session) {
     return (
@@ -483,32 +397,8 @@ export function SessionView({
           </span>
         )}
         <div className="session-bar-right">
-          {/* 多会话标签同时挂载：不用 label/htmlFor（会重复 id），select 自带 aria-label */}
-          <span className="session-filter-label">按标签过滤</span>
-          <select
-            className="session-filter-select"
-            aria-label="标签过滤"
-            value={filterTagId ?? ''}
-            onChange={(e) => setFilterTagId(e.target.value ? Number(e.target.value) : null)}
-          >
-            <option value="">不过滤</option>
-            {workspaceTags.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-          {filterTagId != null && (
-            <button className="text-btn" onClick={() => setFilterTagId(null)}>
-              清除过滤
-            </button>
-          )}
-          <span className="session-bar-sep" aria-hidden="true" />
-          <button className="text-btn" onClick={() => void handleExport('markdown')} disabled={exporting}>
+          <button className="text-btn" onClick={() => void handleExportMarkdown()} disabled={exporting}>
             {exporting ? '导出中…' : '导出 Markdown'}
-          </button>
-          <button className="text-btn" onClick={() => void handleExport('json')} disabled={exporting}>
-            {exporting ? '导出中…' : '导出 JSON'}
           </button>
           {!completed && (
             <button className="primary-btn" onClick={() => setCompleting(true)}>
@@ -572,7 +462,7 @@ export function SessionView({
           {gitPanelOpen &&
             (gitCommits.length === 0 ? (
               <p className="muted" data-testid="git-panel-empty">
-                尚未检测到提交，先关联仓库或完成一次 git commit（03 §7.2）
+                尚未检测到提交，先关联仓库或完成一次 git commit
               </p>
             ) : (
               <ul className="git-commit-list">
@@ -608,50 +498,7 @@ export function SessionView({
         </section>
       )}
 
-      {filterTagId != null ? (
-        <div className="session-filtered" data-testid="session-tag-filtered">
-          {filterLoading ? (
-            <p className="muted">过滤中…</p>
-          ) : filteredEntries.length === 0 ? (
-            <p className="muted">该标签在本会话暂无条目</p>
-          ) : (
-            <ul className="entry-list">
-              {filteredEntries.map((e) => (
-                <li key={e.id} className={`entry-item entry-type-${e.type}`}>
-                  <div className="entry-time-col">
-                    <span className="entry-time">{formatTime(e.createdAt)}</span>
-                    <span className="entry-dot" aria-hidden="true" />
-                  </div>
-                  <div className="entry-card">
-                    <div className="entry-meta">
-                      <span className="entry-icon" aria-hidden="true">
-                        {ENTRY_TYPE_ICONS[e.type]}
-                      </span>
-                      <span className="entry-chip">{ENTRY_TYPE_LABELS[e.type]}</span>
-                      <span className="entry-seq">#{e.seq}</span>
-                    </div>
-                    <div
-                      className="entry-content entry-md"
-                      data-testid={`filtered-md-${e.id}`}
-                      // renderMarkdown 以 html:false 禁用原始 HTML，输出安全（markdown.ts）
-                      dangerouslySetInnerHTML={{ __html: renderMarkdown(e.contentMd) }}
-                    />
-                    {e.tags.length > 0 && (
-                      <div className="entry-tags">
-                        {e.tags.map((t) => (
-                          <span key={t} className="tag-chip">
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : entries.length === 0 && !loading ? (
+      {entries.length === 0 && !loading ? (
         <p className="muted session-empty">暂无条目</p>
       ) : (
         <ul className="entry-list">
@@ -680,9 +527,12 @@ export function SessionView({
                       value={editType}
                       onChange={(e) => setEditType(e.target.value as EntryType)}
                     >
-                      {ENTRY_TYPES.map((t) => (
+                      {!(PRIMARY_ENTRY_TYPES as readonly EntryType[]).includes(entry.type) && (
+                        <option value={entry.type}>{ENTRY_TYPE_LABELS[entry.type]}（历史）</option>
+                      )}
+                      {PRIMARY_ENTRY_TYPES.map((t) => (
                         <option key={t} value={t}>
-                          {ENTRY_TYPE_LABELS[t]}
+                          {SHORT_TYPE_LABELS[t]}
                         </option>
                       ))}
                     </select>
@@ -691,72 +541,11 @@ export function SessionView({
                       value={editContent}
                       onChange={(e) => setEditContent(e.target.value)}
                     />
-                    {/* PRD C2.4 补记时间：datetime-local 秒级输入（step=1），留空不改时间 */}
-                    <label className="entry-time-label">
-                      时间（补记）
-                      <input
-                        type="datetime-local"
-                        step="1"
-                        aria-label="编辑时间"
-                        value={editTime}
-                        onChange={(e) => setEditTime(e.target.value)}
-                      />
-                    </label>
                     <div className="entry-edit-actions">
                       <button className="primary-btn" onClick={() => void submitEdit(entry)}>
                         保存
                       </button>
                       <button className="text-btn" onClick={() => setEditingId(null)}>
-                        取消
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : insertEntryId === entry.id ? (
-                <div className="entry-card">
-                  <div className="entry-meta">
-                    <span className="entry-chip">插入到 #{entry.seq} 之后</span>
-                  </div>
-                  <div className="entry-edit">
-                    <select
-                      aria-label="插入类型"
-                      value={insertType}
-                      onChange={(e) => setInsertType(e.target.value as EntryType)}
-                    >
-                      {typeOptions.map((t) => (
-                        <option key={t} value={t}>
-                          {ENTRY_TYPE_LABELS[t]}
-                        </option>
-                      ))}
-                    </select>
-                    <textarea
-                      aria-label="插入内容"
-                      placeholder="输入要插入的记录内容"
-                      value={insertContent}
-                      onChange={(e) => setInsertContent(e.target.value)}
-                    />
-                    {/* PRD C2.4 补记时间：插入时一并指定（补录场景），默认当前时间 */}
-                    <label className="entry-time-label">
-                      时间（补记）
-                      <input
-                        type="datetime-local"
-                        step="1"
-                        aria-label="插入时间"
-                        value={insertTime}
-                        onChange={(e) => setInsertTime(e.target.value)}
-                      />
-                    </label>
-                    <div className="entry-edit-actions">
-                      <button className="primary-btn" onClick={() => void submitInsert()} disabled={!insertContent.trim()}>
-                        插入
-                      </button>
-                      <button
-                        className="text-btn"
-                        onClick={() => {
-                          setInsertEntryId(null)
-                          setInsertContent('')
-                        }}
-                      >
                         取消
                       </button>
                     </div>
@@ -770,10 +559,7 @@ export function SessionView({
                     setEditingId(e.id)
                     setEditType(e.type)
                     setEditContent(e.contentMd)
-                    editTimeInitialRef.current = isoToDatetimeLocal(e.createdAt) // C2.4：预填当前创建时间
-                    setEditTime(editTimeInitialRef.current)
                   }}
-                  onInsert={openInsert}
                   onDelete={(e) => void handleDelete(e)}
                   onCommitClick={(e, hash) => openCommitDetail(e, hash)}
                   onNodeClick={(r) => onOpenMindmapNode?.(r.workspaceId, r.mindmapId, r.nodeId)}

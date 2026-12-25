@@ -1,34 +1,164 @@
-import { useEffect, useRef, useState } from 'react'
-import { THEME_LABELS, THEME_MODES } from '../../api/types'
+// 居中两栏弹窗式设置页（对齐 Antigravity 设置交互）：
+// - 左侧：圆角搜索框 + 分组导航（偏好设置：常规/外观；智能体：AI 接入；数据：备份与恢复）+ 底部品牌版本尾行；
+// - 右侧：当前分区标题/说明 + 右上角 × 关闭按钮 + 柔和圆角卡片表单；
+// - 彻底移除「数据库连接」展示（未来摆脱外部 MySQL）；主题切换收口至「外观」三选一卡片。
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { THEME_LABELS, THEME_MODES, type ThemeMode } from '../../api/types'
 import { useSettingsStore } from '../../store/useSettingsStore'
 import { exportBackup, importBackup } from '../../api/backup'
+import { getAgentSetup, type AgentSetupInfo } from '../../api/agent'
 import { downloadBase64File } from '../../utils/download'
 import { arrayBufferToBase64, BACKUP_ACCEPT, formatRestoreSummary, readFileAsArrayBuffer } from '../../utils/backupImport'
-import { useKeymap } from '../../utils/useKeymap'
 import {
-  comboFromEvent,
-  DEFAULT_KEYMAP,
-  findConflict,
-  formatCombo,
-  KEYMAP_ACTIONS,
-  sameCombo,
-  type ActionId,
-} from '../../utils/keymap'
+  IconArchive,
+  IconClose,
+  IconMcp,
+  IconMonitor,
+  IconMoon,
+  IconPalette,
+  IconSearch,
+  IconSettings,
+  IconSun,
+} from '../../components/Icons'
 import './settings.css'
 
-/**
- * 设置页（M4 任务四/六 + v1.2 P2 导入恢复，07 §7/§20：数据库连接信息展示、主题切换、仓库路径、数据备份/恢复；入口 Ctrl+,，03 §5）。
- * 数据库连接为只读展示（密码只显示「已配置/未配置」）；主题三选一即时生效并落库；
- * 默认仓库路径为全局回退值（新建会话仓库回退链：会话 → 工作区 → 全局默认），后端校验 .git 目录；
- * 数据备份导出全部数据为 JSON 压缩包（M4 任务六，PRD E5）；数据恢复从导出的 zip 全量替换当前数据（v1.2 P2，PRD E5「导入恢复」）。
- * 视觉为界面原型 02 的工作台语言：白卡片 + 1px 细线 + 11px 分组标题 + 6px 控件圆角 + .seg 风格主题选择。
- * 页内不再渲染返回按钮/大标题：60px 工作区头（App 的 WorkspaceHeader）已提供「← 返回工作区」与「设置」标题。
- */
-export function SettingsPanel(_props: {
-  /** 兼容旧调用（返回动作已上移到 60px 工作区头，本组件不再渲染返回按钮）。 */
+export type SettingsTab = 'general' | 'appearance' | 'mcp' | 'backup'
+
+type McpClientKind = 'antigravity' | 'dsh' | 'workbuddy'
+
+const MCP_CLIENT_LABELS: Record<McpClientKind, string> = {
+  antigravity: 'Antigravity',
+  dsh: 'DeepSeek Harness',
+  workbuddy: 'Workbuddy',
+}
+
+const FALLBACK_SETUP: AgentSetupInfo = {
+  serverName: 'trailmind',
+  nodeCommand: 'node',
+  scriptPath: '<你的思迹目录>/mcp/index.mjs',
+  apiUrl: 'http://127.0.0.1:17860/api/v1',
+  ruleTemplate: [
+    '## 思迹（TrailMind）自动记录纪律',
+    '1. 新会话开始且已接入 `trailmind` MCP 时，先调用 `trailmind_get_context`（传当前仓库绝对路径）了解导图骨架与历史坑点。',
+    '2. 仅在 4 类转折点调用 `trailmind_log_milestone`：拍板取舍（decision）、真踩坑（pitfall）、阶段完成（progress）、遗留待办（todo）。',
+    '3. 优先挂到现有节点（传 nodeId，可选刷新 updateNodeNote），单条 summary ≤40 字、detail ≤260 字。',
+    '4. 仅现有节点装不下新模块时调用 `trailmind_sprout_node` 长草稿新枝（深度 ≤4 层、单轮最多 1–2 个）。',
+  ].join('\n'),
+}
+
+function buildMcpConfigJson(setup: AgentSetupInfo): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        [setup.serverName]: {
+          command: setup.nodeCommand,
+          args: [setup.scriptPath],
+          env: {
+            TRAILMIND_API_URL: setup.apiUrl,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  )
+}
+
+const MCP_CLIENT_HINTS: Record<McpClientKind, string> = {
+  antigravity: '添加到 Antigravity 的 MCP 配置文件（mcpServers 字段），重启会话即可识别 6 个思迹工具。',
+  dsh: '粘贴到 DeepSeek Harness 的 MCP Server 配置中，并把下方协作规则放入项目指令。',
+  workbuddy: '在 Workbuddy 的 MCP 工具设置中添加 Stdio 服务并粘贴下方 JSON，再附上协作规则。',
+}
+
+const THEME_DESCRIPTIONS: Record<ThemeMode, string> = {
+  light: '温润暖纸浅底，适合白天长时梳理与阅读。',
+  dark: '中性石墨暗底，降低夜间隔屏眩光。',
+  system: '自动跟随操作系统深浅外观切换。',
+}
+
+interface NavItemDef {
+  id: SettingsTab
+  label: string
+  subtitle: string
+  keywords: string[]
+}
+
+interface NavGroupDef {
+  title: string
+  items: NavItemDef[]
+}
+
+const NAV_GROUPS: NavGroupDef[] = [
+  {
+    title: '偏好设置',
+    items: [
+      {
+        id: 'general',
+        label: '常规',
+        subtitle: '管理工作区默认行为与应用版本信息。',
+        keywords: ['常规', '仓库', 'git', '默认', '路径', '版本', 'general', 'repo'],
+      },
+      {
+        id: 'appearance',
+        label: '外观',
+        subtitle: '切换思迹界面的配色主题。',
+        keywords: ['外观', '主题', '浅色', '深色', '跟随系统', '颜色', 'appearance', 'theme', 'dark', 'light'],
+      },
+    ],
+  },
+  {
+    title: '智能体',
+    items: [
+      {
+        id: 'mcp',
+        label: 'AI 接入',
+        subtitle: '将思迹作为本地 Stdio MCP 服务接入你的 AI 编程工具。',
+        keywords: ['ai', 'mcp', '智能体', '接入', 'antigravity', 'deepseek', 'workbuddy', '规则', '自动记录'],
+      },
+    ],
+  },
+  {
+    title: '数据',
+    items: [
+      {
+        id: 'backup',
+        label: '备份与恢复',
+        subtitle: '导出全部工作区数据留存，或从备份包完整恢复。',
+        keywords: ['数据', '备份', '恢复', '导出', '导入', 'zip', 'backup', 'restore'],
+      },
+    ],
+  },
+]
+
+const ALL_ITEMS: NavItemDef[] = NAV_GROUPS.flatMap((g) => g.items)
+
+function renderNavIcon(id: SettingsTab) {
+  if (id === 'general') return <IconSettings size={15} />
+  if (id === 'appearance') return <IconPalette size={15} />
+  if (id === 'mcp') return <IconMcp size={15} />
+  return <IconArchive size={15} />
+}
+
+function renderThemeIcon(mode: ThemeMode) {
+  if (mode === 'light') return <IconSun size={18} />
+  if (mode === 'dark') return <IconMoon size={18} />
+  return <IconMonitor size={18} />
+}
+
+export interface SettingsPanelProps {
+  initialTab?: SettingsTab
+  version?: string | null
+  onClose?: () => void
+  /** 兼容旧调用签名 */
   onBack?: () => void
-}) {
-  const { settings, loading, saving, error, load, setTheme, setDefaultRepoPath } = useSettingsStore()
+}
+
+export function SettingsPanel({ initialTab = 'general', version = null, onClose, onBack }: SettingsPanelProps) {
+  const close = onClose ?? onBack ?? (() => {})
+  const { settings, saving, error, load, setTheme, setDefaultRepoPath } = useSettingsStore()
+
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
+  const [query, setQuery] = useState('')
   const [repoDraft, setRepoDraft] = useState('')
   const [backingUp, setBackingUp] = useState(false)
   const [backupError, setBackupError] = useState<string | null>(null)
@@ -36,45 +166,82 @@ export function SettingsPanel(_props: {
   const [restoring, setRestoring] = useState(false)
   const [restoreResult, setRestoreResult] = useState<string | null>(null)
   const [restoreError, setRestoreError] = useState<string | null>(null)
+  const [agentSetup, setAgentSetup] = useState<AgentSetupInfo>(FALLBACK_SETUP)
+  const [mcpClient, setMcpClient] = useState<McpClientKind>('antigravity')
+  const [copiedTarget, setCopiedTarget] = useState<'config' | 'rule' | null>(null)
 
-  const { keymap, setCombo, resetAll } = useKeymap()
-  const [capturing, setCapturing] = useState<ActionId | null>(null)
-  const [captureError, setCaptureError] = useState<string | null>(null)
-
-  // 快捷键捕获（capture 阶段 + stopImmediatePropagation 拦截全局 handler）：按下新键位 → 冲突检测 → 落库；Esc 取消。
   useEffect(() => {
-    if (!capturing) return
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      if (e.key === 'Escape') {
-        setCapturing(null)
-        setCaptureError(null)
-        return
-      }
-      const combo = comboFromEvent(e)
-      if (!combo) return // 纯修饰键，等待下一个
-      const conflict = findConflict(keymap, combo, capturing)
-      if (conflict) {
-        setCaptureError(`与「${KEYMAP_ACTIONS.find((a) => a.id === conflict)?.label ?? conflict}」冲突，请换一个`)
-        return
-      }
-      setCaptureError(null)
-      void setCombo(capturing, combo)
-      setCapturing(null)
-    }
-    window.addEventListener('keydown', onKey, { capture: true })
-    return () => window.removeEventListener('keydown', onKey, { capture: true })
-  }, [capturing, keymap, setCombo])
+    setActiveTab(initialTab)
+  }, [initialTab])
 
   useEffect(() => {
     void load()
   }, [load])
 
-  // 加载/保存成功后同步输入框；用户输入中不覆盖
+  useEffect(() => {
+    let active = true
+    void getAgentSetup()
+      .then((info) => {
+        if (active && info?.scriptPath) setAgentSetup(info)
+      })
+      .catch(() => {
+        /* 接口暂不可用或单测未 mock 时静默保留占位路径 */
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Esc 关闭弹窗
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        close()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [close])
+
+  // 同步默认仓库路径草稿
   useEffect(() => {
     setRepoDraft(settings?.defaultRepoPath ?? '')
   }, [settings?.defaultRepoPath])
+
+  const filteredGroups = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return NAV_GROUPS
+    return NAV_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (item) =>
+          item.label.toLowerCase().includes(q) ||
+          item.subtitle.toLowerCase().includes(q) ||
+          item.keywords.some((kw) => kw.includes(q)),
+      ),
+    })).filter((g) => g.items.length > 0)
+  }, [query])
+
+  // 若当前激活项被搜索滤掉，自动切换到首个匹配项
+  useEffect(() => {
+    const visibleIds = filteredGroups.flatMap((g) => g.items.map((i) => i.id))
+    if (visibleIds.length > 0 && !visibleIds.includes(activeTab)) {
+      setActiveTab(visibleIds[0])
+    }
+  }, [filteredGroups, activeTab])
+
+  const currentMeta = ALL_ITEMS.find((i) => i.id === activeTab) ?? ALL_ITEMS[0]
+
+  const copyText = async (text: string, target: 'config' | 'rule') => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedTarget(target)
+      window.setTimeout(() => setCopiedTarget((cur) => (cur === target ? null : cur)), 2000)
+    } catch {
+      /* 剪贴板不可用时静默忽略 */
+    }
+  }
 
   const saveRepo = async () => {
     await setDefaultRepoPath(repoDraft.trim())
@@ -85,7 +252,6 @@ export function SettingsPanel(_props: {
     await setDefaultRepoPath('')
   }
 
-  /** 导出全量备份（M4 任务六，PRD E5）：zip（Base64）→ 浏览器下载。 */
   const handleBackup = async () => {
     if (backingUp) return
     setBackingUp(true)
@@ -100,10 +266,6 @@ export function SettingsPanel(_props: {
     }
   }
 
-  /**
-   * 导入恢复（v1.2 P2，PRD E5「导入恢复」）：选 zip → 二次确认 → 读 Base64 → POST /backup/import。
-   * 全量替换语义（清空 9 表 + 按原 id 回填），不可撤销，故先弹窗警告；成功后展示摘要并提供刷新入口。
-   */
   const handleRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -126,176 +288,252 @@ export function SettingsPanel(_props: {
     }
   }
 
-  const db = settings?.database
-
   return (
-    <section className="settings-panel">
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div className="settings-cards">
-        <section className="settings-card">
-          <h3>数据库连接</h3>
-          {loading && !settings ? (
-            <p className="muted">加载中…</p>
-          ) : (
-            <dl className="settings-db">
-              <div className="settings-db-row">
-                <dt>主机</dt>
-                <dd>{db?.host || '—'}</dd>
-              </div>
-              <div className="settings-db-row">
-                <dt>端口</dt>
-                <dd>{db?.port || '—'}</dd>
-              </div>
-              <div className="settings-db-row">
-                <dt>数据库</dt>
-                <dd>{db?.database || '—'}</dd>
-              </div>
-              <div className="settings-db-row">
-                <dt>用户名</dt>
-                <dd>{db?.username || '—'}</dd>
-              </div>
-              <div className="settings-db-row">
-                <dt>密码</dt>
-                <dd>{db?.passwordConfigured ? '已配置（安全起见不展示）' : '未配置'}</dd>
-              </div>
-            </dl>
-          )}
-        </section>
-
-        <section className="settings-card">
-          <h3>外观</h3>
-          <div className="settings-theme" role="radiogroup" aria-label="主题">
-            {THEME_MODES.map((m) => (
-              <label key={m} className={`settings-theme-option${settings?.theme === m ? ' active' : ''}`}>
-                <input
-                  type="radio"
-                  name="theme"
-                  value={m}
-                  checked={settings?.theme === m}
-                  onChange={() => void setTheme(m)}
-                  disabled={saving}
-                />
-                {THEME_LABELS[m]}
-              </label>
-            ))}
-          </div>
-        </section>
-
-        <section className="settings-card">
-          <h3>默认仓库路径</h3>
-          <p className="muted">新建会话未指定仓库时按「会话 → 工作区 → 全局默认」回退继承该路径。</p>
-          <div className="settings-repo">
+    <div className="settings-modal-backdrop" onMouseDown={close}>
+      <div
+        className="settings-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="设置"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <aside className="settings-nav" aria-label="设置分类">
+          <div className="settings-search-wrap">
+            <IconSearch size={14} className="settings-search-icon" />
             <input
-              value={repoDraft}
-              onChange={(e) => setRepoDraft(e.target.value)}
-              placeholder="如 D:/projects/my-repo（须为含 .git 的仓库目录）"
-              aria-label="默认仓库路径"
+              className="settings-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索设置"
+              aria-label="搜索设置"
             />
-            <button
-              className="primary"
-              onClick={() => void saveRepo()}
-              disabled={saving || repoDraft.trim() === (settings?.defaultRepoPath ?? '')}
-            >
-              保存
-            </button>
-            <button onClick={() => void clearRepo()} disabled={saving || !settings?.defaultRepoPath}>
-              清除
-            </button>
           </div>
-        </section>
 
-        <section className="settings-card">
-          <h3>数据备份</h3>
-          <p className="muted">
-            导出全部数据（工作区/导图/会话/条目/标签/绑定/设置）为 JSON 压缩包，用于留存与迁移。
-          </p>
-          {backupError && (
-            <p className="error" role="alert">
-              {backupError}
-            </p>
-          )}
-          <div className="settings-backup">
-            <button className="primary" onClick={() => void handleBackup()} disabled={backingUp}>
-              {backingUp ? '导出中…' : '导出全量备份'}
-            </button>
-          </div>
-        </section>
-
-        <section className="settings-card">
-          <h3>数据恢复</h3>
-          <p className="muted">
-            从导出的 zip 备份恢复全部数据。⚠ 将清除并替换当前全部数据，不可撤销，恢复前请先导出当前备份。
-          </p>
-          {restoreResult && <p className="ok">{restoreResult}</p>}
-          {restoreError && (
-            <p className="error" role="alert">
-              {restoreError}
-            </p>
-          )}
-          <div className="settings-restore">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={BACKUP_ACCEPT}
-              onChange={(e) => void handleRestore(e)}
-              hidden
-            />
-            <button onClick={() => fileInputRef.current?.click()} disabled={restoring}>
-              {restoring ? '恢复中…' : '导入备份恢复'}
-            </button>
-            {restoreResult && <button onClick={() => window.location.reload()}>刷新页面</button>}
-          </div>
-        </section>
-
-        <section className="settings-card">
-          <h3>快捷键</h3>
-          <p className="muted">
-            自定义 03 §5 快捷键：点击「修改」后按下新键位（可含 Ctrl/Shift/Alt 组合），冲突时拒绝；Enter 与 Ctrl+W 暂不纳入。
-          </p>
-          {captureError && (
-            <p className="error" role="alert">
-              {captureError}
-            </p>
-          )}
-          <ul className="settings-keymap">
-            {KEYMAP_ACTIONS.map((a) => (
-              <li key={a.id} className="keymap-row">
-                <span className="keymap-label">
-                  {a.label}
-                  <small className="muted"> · {a.scope}</small>
-                </span>
-                <kbd className="keymap-combo">
-                  {capturing === a.id ? '按下新键位…（Esc 取消）' : formatCombo(keymap[a.id])}
-                </kbd>
-                <button
-                  onClick={() => {
-                    setCapturing(a.id)
-                    setCaptureError(null)
-                  }}
-                  disabled={saving}
-                >
-                  修改
-                </button>
-                {!sameCombo(keymap[a.id], DEFAULT_KEYMAP[a.id]) && (
-                  <button onClick={() => void setCombo(a.id, DEFAULT_KEYMAP[a.id])} disabled={saving}>
-                    默认
+          <div className="settings-nav-scroll">
+            {filteredGroups.map((group) => (
+              <div key={group.title} className="settings-nav-group">
+                <div className="settings-nav-title">{group.title}</div>
+                {group.items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`settings-nav-item${activeTab === item.id ? ' is-active' : ''}`}
+                    aria-current={activeTab === item.id ? 'page' : undefined}
+                    onClick={() => setActiveTab(item.id)}
+                  >
+                    {renderNavIcon(item.id)}
+                    <span>{item.label}</span>
                   </button>
-                )}
-              </li>
+                ))}
+              </div>
             ))}
-          </ul>
-          <div className="settings-keymap-actions">
-            <button onClick={() => void resetAll()} disabled={saving}>
-              全部恢复默认
+            {filteredGroups.length === 0 && <p className="settings-nav-empty">没有匹配的设置项</p>}
+          </div>
+
+          <div className="settings-brand-foot">
+            <span className="logo side-logo" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+            <div className="settings-brand-meta">
+              <b>思迹 TrailMind</b>
+              <span>{version ? `v${version}` : '本地工作台'}</span>
+            </div>
+          </div>
+        </aside>
+
+        <section className="settings-content">
+          <header className="settings-content-head">
+            <div>
+              <h2>{currentMeta.label}</h2>
+              <p>{currentMeta.subtitle}</p>
+            </div>
+            <button type="button" className="settings-close-btn" aria-label="关闭设置" title="关闭（Esc）" onClick={close}>
+              <IconClose size={16} />
             </button>
+          </header>
+
+          <div className="settings-content-body">
+            {error && (
+              <p className="settings-alert error" role="alert">
+                {error}
+              </p>
+            )}
+
+            {activeTab === 'general' && (
+              <>
+                <div className="settings-section-label">工作区默认</div>
+                <div className="settings-card-group">
+                  <div className="settings-row-stack">
+                    <div className="settings-row-info">
+                      <b>默认仓库路径</b>
+                      <span>新建会话未指定仓库时，按「会话 → 工作区 → 全局默认」回退继承。</span>
+                    </div>
+                    <div className="settings-repo">
+                      <input
+                        value={repoDraft}
+                        onChange={(e) => setRepoDraft(e.target.value)}
+                        placeholder="如 D:/projects/my-repo（须为含 .git 的仓库目录）"
+                        aria-label="默认仓库路径"
+                      />
+                      <button
+                        type="button"
+                        className="settings-btn-primary"
+                        onClick={() => void saveRepo()}
+                        disabled={saving || repoDraft.trim() === (settings?.defaultRepoPath ?? '')}
+                      >
+                        保存
+                      </button>
+                      <button
+                        type="button"
+                        className="settings-btn"
+                        onClick={() => void clearRepo()}
+                        disabled={saving || !settings?.defaultRepoPath}
+                      >
+                        清除
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="settings-section-label">版本</div>
+                <div className="settings-card-group">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <b>应用版本</b>
+                    </div>
+                    <span className="settings-version-val">{version ? `v${version}` : '—'}</span>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {activeTab === 'appearance' && (
+              <>
+                <div className="settings-section-label">主题模式</div>
+                <div className="settings-theme-grid" role="radiogroup" aria-label="主题">
+                  {THEME_MODES.map((m) => {
+                    const checked = settings?.theme === m
+                    return (
+                      <label key={m} className={`settings-theme-card${checked ? ' is-selected' : ''}`}>
+                        <input
+                          type="radio"
+                          name="theme"
+                          value={m}
+                          checked={checked}
+                          onChange={() => void setTheme(m)}
+                          disabled={saving}
+                        />
+                        <span className="settings-theme-icon">{renderThemeIcon(m)}</span>
+                        <b>{THEME_LABELS[m]}</b>
+                        <span className="settings-theme-desc">{THEME_DESCRIPTIONS[m]}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+
+            {activeTab === 'mcp' && (
+              <div className="settings-card-group settings-mcp-card">
+                <div className="settings-mcp-tabs" role="tablist" aria-label="MCP 客户端">
+                  {(['antigravity', 'dsh', 'workbuddy'] as McpClientKind[]).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      role="tab"
+                      aria-selected={mcpClient === kind}
+                      className={`settings-seg-btn${mcpClient === kind ? ' active' : ''}`}
+                      onClick={() => setMcpClient(kind)}
+                    >
+                      {MCP_CLIENT_LABELS[kind]}
+                    </button>
+                  ))}
+                </div>
+                <p className="settings-muted">{MCP_CLIENT_HINTS[mcpClient]}</p>
+
+                <div className="settings-mcp-block">
+                  <div className="settings-mcp-head">
+                    <span>MCP 配置 JSON</span>
+                    <button type="button" className="settings-copy-btn" onClick={() => void copyText(buildMcpConfigJson(agentSetup), 'config')}>
+                      {copiedTarget === 'config' ? '已复制' : '一键复制配置'}
+                    </button>
+                  </div>
+                  <pre className="settings-code">
+                    <code>{buildMcpConfigJson(agentSetup)}</code>
+                  </pre>
+                </div>
+
+                <div className="settings-mcp-block">
+                  <div className="settings-mcp-head">
+                    <span>精简 Agent 协作规则</span>
+                    <button type="button" className="settings-copy-btn" onClick={() => void copyText(agentSetup.ruleTemplate, 'rule')}>
+                      {copiedTarget === 'rule' ? '已复制' : '一键复制协作规则'}
+                    </button>
+                  </div>
+                  <pre className="settings-code">
+                    <code>{agentSetup.ruleTemplate}</code>
+                  </pre>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'backup' && (
+              <>
+                <div className="settings-section-label">数据管理</div>
+                <div className="settings-card-group">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <b>导出全量备份</b>
+                      <span>将全部项目、导图、会话与记录打包为本地 zip 文件。</span>
+                    </div>
+                    <button type="button" className="settings-btn-primary" onClick={() => void handleBackup()} disabled={backingUp}>
+                      {backingUp ? '导出中…' : '导出全量备份'}
+                    </button>
+                  </div>
+                  {backupError && (
+                    <p className="settings-inline-msg error" role="alert">
+                      {backupError}
+                    </p>
+                  )}
+
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <b>导入备份恢复</b>
+                      <span>从备份 zip 替换当前全部数据，不可撤销，操作前请先备份。</span>
+                    </div>
+                    <div className="settings-row-actions">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept={BACKUP_ACCEPT}
+                        onChange={(e) => void handleRestore(e)}
+                        hidden
+                      />
+                      <button type="button" className="settings-btn" onClick={() => fileInputRef.current?.click()} disabled={restoring}>
+                        {restoring ? '恢复中…' : '导入备份恢复'}
+                      </button>
+                      {restoreResult && (
+                        <button type="button" className="settings-btn" onClick={() => window.location.reload()}>
+                          刷新页面
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {restoreResult && <p className="settings-inline-msg ok">{restoreResult}</p>}
+                  {restoreError && (
+                    <p className="settings-inline-msg error" role="alert">
+                      {restoreError}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </section>
       </div>
-    </section>
+    </div>
   )
 }

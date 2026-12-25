@@ -11,25 +11,34 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 搜索查询工具单测（M4 任务一，08 §6「关键逻辑补单测」）：
- * 分词与模式判定（多字 FULLTEXT / 单字 LIKE / 全运算符输入）、布尔运算符剔除、LIKE 转义、
+ * 搜索查询工具单测（SQLite FTS5 trigram 版）：
+ * 全部词 ≥3 字符走 FTS5 双引号短语（隐式 AND）、含 1-2 字符短词走 LIKE 多词 AND、运算符剔除、LIKE 转义、
  * 片段窗口与省略号、节点定位（含大小写不敏感、非法 JSON 容错）。
  */
 class SearchQueryUtilTest {
 
     @Test
-    void analyze_multiCharTokens_uses_fulltext_and_clause() {
-        SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("布局 算法");
+    void analyze_longTokens_use_fts5_phrases() {
+        SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("布局算法 性能优化");
         assertEquals(SearchQueryUtil.MODE_FULLTEXT, a.mode());
-        assertEquals(List.of("布局", "算法"), a.tokens());
-        assertEquals("+布局 +算法", a.clause());
-        assertNull(a.pattern());
+        assertEquals(List.of("布局算法", "性能优化"), a.tokens());
+        assertEquals("\"布局算法\" \"性能优化\"", a.clause());
+        assertTrue(a.likePatterns().isEmpty());
     }
 
     @Test
-    void analyze_strips_boolean_operators() {
-        SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("+布局 -算法 \"引号\" (括号)");
-        assertEquals("+布局 +算法 +引号 +括号", a.clause());
+    void analyze_strips_operators_before_quoting() {
+        SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("+布局算法 -性能优化 \"引号测试\" (括号内容)");
+        assertEquals("\"布局算法\" \"性能优化\" \"引号测试\" \"括号内容\"", a.clause());
+    }
+
+    @Test
+    void analyze_twoCharTokens_fall_back_to_like_and() {
+        SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("布局 算法");
+        assertEquals(SearchQueryUtil.MODE_LIKE, a.mode());
+        assertEquals(List.of("布局", "算法"), a.tokens());
+        assertEquals(List.of("布局", "算法"), a.likePatterns());
+        assertNull(a.clause());
     }
 
     @Test
@@ -37,30 +46,33 @@ class SearchQueryUtilTest {
         SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("搜");
         assertEquals(SearchQueryUtil.MODE_LIKE, a.mode());
         assertEquals(List.of("搜"), a.tokens());
-        assertEquals("搜", a.pattern());
-        assertNull(a.clause());
+        assertEquals(List.of("搜"), a.likePatterns());
     }
 
     @Test
-    void analyze_singleAsciiChar_falls_back_to_like() {
-        SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("A");
-        assertEquals(SearchQueryUtil.MODE_LIKE, a.mode());
+    void analyze_shortAscii_falls_back_to_like() {
+        assertEquals(SearchQueryUtil.MODE_LIKE, SearchQueryUtil.analyze("A").mode());
+        assertEquals(SearchQueryUtil.MODE_LIKE, SearchQueryUtil.analyze("ui").mode());
+        assertEquals(SearchQueryUtil.MODE_FULLTEXT, SearchQueryUtil.analyze("mcp").mode());
     }
 
     @Test
     void analyze_mixedShortToken_falls_back_to_like() {
-        // 「字」为单字词：ngram 无 unigram token，整体 LIKE 而非只靠其它词
-        SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("字 测试");
+        SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("字 测试用例");
         assertEquals(SearchQueryUtil.MODE_LIKE, a.mode());
-        assertEquals(List.of("字 测试"), a.tokens());
+        assertEquals(List.of("字", "测试用例"), a.tokens());
     }
 
     @Test
     void analyze_onlyOperators_falls_back_to_like_with_raw() {
-        // + 不是 LIKE 通配符，escapeLike 仅转义 % _ \，故 pattern 保持原文
         SearchQueryUtil.Analysis a = SearchQueryUtil.analyze("+++");
         assertEquals(SearchQueryUtil.MODE_LIKE, a.mode());
-        assertEquals("+++", a.pattern());
+        assertEquals(List.of("+++"), a.likePatterns());
+    }
+
+    @Test
+    void analyze_short_wildcards_are_escaped() {
+        assertEquals(List.of("\\%\\_"), SearchQueryUtil.analyze("%_").likePatterns());
     }
 
     @Test
@@ -94,26 +106,22 @@ class SearchQueryUtilTest {
         assertTrue(s.startsWith("…"));
         assertTrue(s.endsWith("…"));
         assertTrue(s.contains("布局算法"));
-        assertTrue(s.length() <= 86); // 2 个省略号 + 命中词 4 字 + 两侧各 40 字符窗口
+        assertTrue(s.length() <= 86);
     }
 
     @Test
     void snippet_noTruncation_when_text_short() {
-        String s = SearchQueryUtil.snippet("短文本 布局算法", List.of("布局算法"));
-        assertEquals("短文本 布局算法", s);
+        assertEquals("短文本 布局算法", SearchQueryUtil.snippet("短文本 布局算法", List.of("布局算法")));
     }
 
     @Test
     void snippet_flattens_newlines() {
-        String s = SearchQueryUtil.snippet("第一行\n第二行 布局算法", List.of("布局算法"));
-        assertTrue(s.contains("第一行 第二行"));
+        assertTrue(SearchQueryUtil.snippet("第一行\n第二行 布局算法", List.of("布局算法")).contains("第一行 第二行"));
     }
 
     @Test
     void snippet_falls_back_to_head_when_no_token() {
-        String text = "完全无关的文本";
-        String s = SearchQueryUtil.snippet(text, List.of("不存在"));
-        assertEquals("完全无关的文本", s);
+        assertEquals("完全无关的文本", SearchQueryUtil.snippet("完全无关的文本", List.of("不存在")));
     }
 
     @Test

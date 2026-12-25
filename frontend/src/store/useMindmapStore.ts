@@ -7,26 +7,32 @@ import type { Mindmap } from '../api/types'
 import {
   addChild as addChildPure,
   addStickyNote as addStickyNotePure,
+  confirmAllDraftNodes,
+  confirmDraftNode,
   deleteNodes as deleteNodesPure,
   deleteSubtree,
+  mergeNodes as mergeNodesPure,
   moveNode as moveNodePure,
   parseContent,
+  reorderSibling as reorderSiblingPure,
+  reparentNode as reparentNodePure,
   serializeContent,
   toggleCollapse as toggleCollapsePure,
   updateEdgeLabel as updateEdgeLabelPure,
+  updateNodeNote as updateNodeNotePure,
   updateNodesStyle as updateNodesStylePure,
+  updateNodeTags as updateNodeTagsPure,
   updateNodeText,
+  addSibling as addSiblingPure,
 } from '../features/mindmap/content'
 import type { MindmapContent, MindmapNodeStyle } from '../features/mindmap/content'
 import {
   addFreeEdge as addFreeEdgePure,
-  flattenLayout,
-  isStrictTree,
   moveNodesLayout as moveNodesLayoutPure,
-  removeAllFreeEdges,
   removeFreeEdge as removeFreeEdgePure,
 } from '../features/mindmap/canvas'
-import { computeTreeLayout } from '../features/mindmap/treeLayout'
+import { computeTreeLayout, type LayoutPoint } from '../features/mindmap/treeLayout'
+import { computeNewChildLayout } from '../features/mindmap/structureDrag'
 import {
   record as recordHistory,
   redo as redoHistory,
@@ -37,16 +43,14 @@ import {
 /** 防抖保存间隔（04 §6.1：800ms 无操作即保存）。 */
 const SAVE_DEBOUNCE_MS = 800
 
-/** 导图视图模式（PRD B3.1）：同一份 content 的两种视图，模式本身不入库（05 §4 无模式字段）。 */
-export type MindmapMode = 'tree' | 'canvas'
-
 interface MindmapState {
   mindmap: Mindmap | null
   content: MindmapContent | null
   history: History
   /** 当前选中节点 id 集合（多选：框选/Shift+点选；单选时长度 0 或 1，PRD B2.6）。 */
   selectedIds: string[]
-  mode: MindmapMode
+  /** 正在画布上内联编辑标题的节点 id（新建节点/右键重命名时自动进入打字态）。 */
+  editingNodeId: string | null
   loading: boolean
   saving: boolean
   dirty: boolean
@@ -54,27 +58,33 @@ interface MindmapState {
   load: (id: number) => Promise<void>
   /** 单选（传 null 清空选择）。 */
   select: (id: string | null) => void
+  /** 进入/退出画布节点内联编辑态。 */
+  startEditingNode: (id: string | null) => void
   /** 框选/Shift 多选结果：整体替换选中集（由 React Flow onSelectionChange 回填）。 */
   setSelectedIds: (ids: string[]) => void
   addChild: (parentId: string, layout?: { x: number; y: number } | null) => void
+  addSibling: (targetId: string, layout?: { x: number; y: number } | null) => void
   addStickyNote: (layout?: { x: number; y: number } | null) => void
   updateText: (id: string, text: string) => void
+  updateNote: (id: string, note: string) => void
+  updateTags: (id: string, tags: string[]) => void
   updateStyles: (ids: string[], style: Partial<MindmapNodeStyle>) => void
   deleteNode: (id: string) => void
   deleteNodes: (ids: string[]) => void
   moveNode: (id: string, newParentId: string) => void
+  reparentNode: (sourceId: string, targetParentId: string, targetPos?: LayoutPoint | null) => void
+  reorderSibling: (sourceId: string, targetId: string, position: 'before' | 'after') => void
+  mergeNodes: (sourceId: string, targetId: string) => void
+  confirmDraft: (id: string) => void
+  confirmAllDrafts: () => void
+  refreshRemote: (id: number) => Promise<void>
+  tidyLayout: () => void
   toggleCollapse: (id: string) => void
   moveNodesLayout: (updates: { id: string; x: number; y: number }[]) => void
   addFreeEdge: (source: string, target: string) => void
   removeFreeEdge: (edgeId: string) => void
   /** 更新自由边标签（PRD B2.2 P1「可编辑标签」）；空白视为清除（置 null）。 */
   updateEdgeLabel: (edgeId: string, label: string) => void
-  /** 切换模式；画布→树遇非树边返回 'non-tree'（由 UI 弹三选一，07 §5）。 */
-  switchMode: (next: MindmapMode) => 'ok' | 'non-tree'
-  /** 三选一之「仅重排树形部分」：保留自由边切回树状（树视图忽略自由边，PRD B3.3）。 */
-  forceTreeMode: () => void
-  /** 三选一之「忽略非树边」：删除全部自由边后切回树状。 */
-  ignoreFreeEdgesToTree: () => void
   undo: () => void
   redo: () => void
   clearError: () => void
@@ -97,6 +107,16 @@ function sameIdSet(a: string[], b: string[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
   return a.every((id) => b.includes(id))
+}
+
+function effectivePositions(content: MindmapContent): Map<string, LayoutPoint> {
+  const auto = computeTreeLayout(content, true)
+  const merged = new Map<string, LayoutPoint>()
+  for (const [id, node] of Object.entries(content.nodes)) {
+    const p = node.layout ?? auto.get(id)
+    if (p) merged.set(id, p)
+  }
+  return merged
 }
 
 export const useMindmapStore = create<MindmapState>()((set, get) => {
@@ -131,7 +151,7 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
     content: null,
     history: { past: [], future: [] },
     selectedIds: [],
-    mode: 'tree',
+    editingNodeId: null,
     loading: false,
     saving: false,
     dirty: false,
@@ -149,7 +169,7 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
         content: null,
         history: { past: [], future: [] },
         selectedIds: [],
-        mode: 'tree',
+        editingNodeId: null,
         dirty: false,
       })
       try {
@@ -159,7 +179,7 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
           content: parseContent(mindmap.contentJson),
           history: { past: [], future: [] },
           selectedIds: [],
-          mode: 'tree',
+          editingNodeId: null,
           loading: false,
           dirty: false,
         })
@@ -170,18 +190,37 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
 
     select: (id) => set({ selectedIds: id ? [id] : [] }),
 
+    startEditingNode: (id) => set({ editingNodeId: id }),
+
     setSelectedIds: (ids) => {
       // 同集幂等跳过：打断 onSelectionChange 回填 → effect 重放 setNodes → onSelectionChange 的无限环
       if (sameIdSet(ids, get().selectedIds)) return
       set({ selectedIds: ids })
     },
 
-    addChild: (parentId, layout = null) => {
+    addChild: (parentId, layout) => {
       const { content } = get()
       if (!content) return
-      const next = addChildPure(content, parentId, '', layout)
+      const resolvedLayout =
+        layout !== undefined ? layout : computeNewChildLayout(parentId, content, effectivePositions(content))
+      const next = addChildPure(content, parentId, '', resolvedLayout)
       const newId = Object.keys(next.nodes).find((id) => !(id in content.nodes))
       apply(next, [newId ?? parentId])
+      if (newId) set({ editingNodeId: newId })
+    },
+
+    addSibling: (targetId, layout) => {
+      const { content } = get()
+      if (!content) return
+      const target = content.nodes[targetId]
+      const parentId =
+        target && target.parentId && content.nodes[target.parentId] ? target.parentId : content.rootNodeId
+      const resolvedLayout =
+        layout !== undefined ? layout : computeNewChildLayout(parentId, content, effectivePositions(content))
+      const next = addSiblingPure(content, targetId, '', resolvedLayout)
+      const newId = Object.keys(next.nodes).find((id) => !(id in content.nodes))
+      apply(next, [newId ?? targetId])
+      if (newId) set({ editingNodeId: newId })
     },
 
     addStickyNote: (layout = null) => {
@@ -198,6 +237,18 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
       const { content } = get()
       if (!content) return
       apply(updateNodeText(content, id, text))
+    },
+
+    updateNote: (id, note) => {
+      const { content } = get()
+      if (!content) return
+      apply(updateNodeNotePure(content, id, note))
+    },
+
+    updateTags: (id, tags) => {
+      const { content } = get()
+      if (!content) return
+      apply(updateNodeTagsPure(content, id, tags))
     },
 
     updateStyles: (ids, style) => {
@@ -224,6 +275,69 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
       const { content } = get()
       if (!content) return
       apply(moveNodePure(content, id, newParentId))
+    },
+
+    reparentNode: (sourceId, targetParentId, targetPos) => {
+      const { content } = get()
+      if (!content) return
+      apply(reparentNodePure(content, sourceId, targetParentId, targetPos))
+    },
+
+    reorderSibling: (sourceId, targetId, position) => {
+      const { content } = get()
+      if (!content) return
+      apply(reorderSiblingPure(content, sourceId, targetId, position))
+    },
+
+    mergeNodes: (sourceId, targetId) => {
+      const { content } = get()
+      if (!content) return
+      const next = mergeNodesPure(content, sourceId, targetId)
+      if (next === content) return
+      apply(next, [targetId])
+    },
+
+    confirmDraft: (id) => {
+      const { content } = get()
+      if (!content) return
+      apply(confirmDraftNode(content, id))
+    },
+
+    confirmAllDrafts: () => {
+      const { content } = get()
+      if (!content) return
+      apply(confirmAllDraftNodes(content))
+    },
+
+    refreshRemote: async (id) => {
+      const { dirty, mindmap } = get()
+      if (dirty || !mindmap || mindmap.id !== id) return
+      try {
+        const updated = await getMindmap(id)
+        const latest = get()
+        if (latest.dirty || latest.mindmap?.id !== id) return
+        if (updated.updatedAt && updated.updatedAt === latest.mindmap.updatedAt) return
+        const nextContent = parseContent(updated.contentJson)
+        set({
+          mindmap: updated,
+          content: nextContent,
+          selectedIds: fixSelection(nextContent, latest.selectedIds),
+        })
+      } catch {
+        /* 后台静默同步失败不打扰用户 */
+      }
+    },
+
+    tidyLayout: () => {
+      const { content } = get()
+      if (!content) return
+      // 按当前树结构（忽略折叠状态以覆盖全量节点）重排坐标，完整保留自由边与便签。
+      const pos = computeTreeLayout(content, true)
+      const updates: { id: string; x: number; y: number }[] = []
+      for (const [id, p] of pos.entries()) {
+        updates.push({ id, x: Math.round(p.x), y: Math.round(p.y) })
+      }
+      apply(moveNodesLayoutPure(content, updates))
     },
 
     toggleCollapse: (id) => {
@@ -255,32 +369,6 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
       const { content } = get()
       if (!content) return
       apply(updateEdgeLabelPure(content, edgeId, label))
-    },
-
-    switchMode: (next) => {
-      const { content, mode } = get()
-      if (!content || next === mode) return 'ok'
-      if (next === 'canvas') {
-        // 树→画布：布局结果平铺为坐标（04 §6.4「布局结果平铺」）；折叠子树也平铺（画布忽略折叠）。
-        set({ mode: next })
-        apply(flattenLayout(content, computeTreeLayout(content, true)))
-        return 'ok'
-      }
-      // 画布→树：边集构成严格树则直接切，否则交 UI 三选一（07 §5）。
-      if (isStrictTree(content)) {
-        set({ mode: 'tree' })
-        return 'ok'
-      }
-      return 'non-tree'
-    },
-
-    forceTreeMode: () => set({ mode: 'tree' }),
-
-    ignoreFreeEdgesToTree: () => {
-      const { content } = get()
-      if (!content) return
-      apply(removeAllFreeEdges(content))
-      set({ mode: 'tree' })
     },
 
     undo: () => {

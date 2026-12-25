@@ -18,7 +18,8 @@ public interface SettingMapper extends BaseMapper<Setting> {
     @Select("SELECT k, v, updated_at FROM setting WHERE k = #{k}")
     Setting selectByKey(@Param("k") String k);
 
-    @Insert("INSERT INTO setting(k, v) VALUES(#{k}, #{v}) ON DUPLICATE KEY UPDATE v = VALUES(v)")
+    @Insert("INSERT INTO setting(k, v, updated_at) VALUES(#{k}, #{v}, datetime('now', 'localtime')) " +
+            "ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = datetime('now', 'localtime')")
     int upsert(@Param("k") String k, @Param("v") String v);
 
     @Delete("DELETE FROM setting WHERE k = #{k}")

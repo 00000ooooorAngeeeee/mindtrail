@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
@@ -95,7 +96,7 @@ public class SessionService {
                 throw new ConflictException("会话已结束");
             }
             s.setStatus("completed");
-            s.setEndedAt(LocalDateTime.now());
+            s.setEndedAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
             s.setEndHead(gitHeadReader.readHead(s.getRepoPath()));
             String sum = (summary == null || summary.isBlank()) ? null : summary.trim();
             if (sum != null) {
@@ -105,6 +106,7 @@ public class SessionService {
         } else if (status != null && !"active".equals(status)) {
             throw new BadRequestException("无效的会话状态");
         }
+        s.setUpdatedAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
         sessionMapper.updateById(s);
         return s;
     }

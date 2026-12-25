@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeTreeLayout, LEVEL_GAP } from './treeLayout'
-import { addChild, defaultContent, toggleCollapse } from './content'
+import { addChild, defaultContent, reorderSibling, toggleCollapse } from './content'
 
 /** 构造 root n1 → n2,n3；n2 → n4,n5。 */
 function buildTree() {
@@ -55,5 +55,11 @@ describe('computeTreeLayout 自研树布局', () => {
   it('同一父下的叶子按 DFS 序垂直递增', () => {
     const pos = computeTreeLayout(buildTree())
     expect(pos.get('n4')!.y).toBeLessThan(pos.get('n5')!.y)
+  })
+
+  it('尊重节点显式 order 排序', () => {
+    const c = reorderSibling(buildTree(), 'n3', 'n2', 'before')
+    const pos = computeTreeLayout(c)
+    expect(pos.get('n3')!.y).toBeLessThan(pos.get('n2')!.y)
   })
 })

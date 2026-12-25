@@ -36,6 +36,8 @@
   --type-note: #8c8d83;
   --hover: rgba(44, 45, 41, 0.045);
   --hover-soft: rgba(44, 45, 41, 0.035);
+  --side-active-bg: #e7e4dc;
+  --side-active-border: rgba(44, 45, 41, 0.06);
   --dot: rgba(44, 45, 41, 0.09);
   --shadow: 0 1px 2px rgba(40, 40, 35, 0.05), 0 6px 16px rgba(40, 40, 35, 0.04);
   --r-panel: 8px;
@@ -81,7 +83,7 @@
   --surface-2: #191b1e;
   --ink: #e9e9e6;
   --ink-2: #b2b4b6;
-  --ink-3: #85888c;
+  --ink-3: #94989d;
   --line: #2b2d30;
   --line-strong: #3b3e42;
   --accent: #9ba78e;
@@ -104,6 +106,8 @@
   --type-note: #8a8d90;
   --hover: rgba(255, 255, 255, 0.055);
   --hover-soft: rgba(255, 255, 255, 0.04);
+  --side-active-bg: #2a2d31;
+  --side-active-border: rgba(255, 255, 255, 0.06);
   --dot: rgba(233, 233, 230, 0.075);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 24px rgba(0, 0, 0, 0.22);
 
@@ -135,13 +139,17 @@
   --node-text: #2c2d29;
 }
 
-/* 深色特例（原型内联规则）：选中行/标签、主按钮、折叠轨道加号 */
+/* 深色特例（温润鼠尾草绿实底主按钮 + 柔和选中行） */
 :root[data-theme='dark'] {
   --selected-row-bg: #34373b;
   --selected-row-hover: #3c4044;
-  --primary-bg: #e6e7e4;
-  --primary-bg-hover: #f1f2ef;
-  --primary-ink: #17181b;
+  --primary-bg: #7f8f6f;
+  --primary-bg-hover: #8ea07d;
+  --primary-ink: #121411;
+}
+
+:root {
+  --ease-ui: 120ms ease;
 }
 
 * {
@@ -213,4 +221,27 @@ select {
   background: transparent;
 }
 
-/* 原型要求：全站无动效（验收会 grep animation / transition） */
+/* 极克制微过渡：仅限底色、边框、文字色与透明度，尊重系统减弱动效设置 */
+button,
+a,
+input,
+textarea,
+select,
+.mm-node-body,
+.tape-item,
+.entry-actions,
+.entry-unlink {
+  transition:
+    background-color var(--ease-ui),
+    border-color var(--ease-ui),
+    color var(--ease-ui),
+    opacity var(--ease-ui);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -24,7 +24,7 @@
   gap: 12px;
   padding: 0 16px;
   border-bottom: 1px solid var(--line);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-3);
 }
 
@@ -44,7 +44,7 @@
   border-radius: 4px;
   padding: 3px 4px;
   background: transparent;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-2);
   cursor: pointer;
 }
@@ -185,7 +185,7 @@
   stroke-width: 1.3;
 }
 
-/* 自由连线（type=free，画布模式）：原型蓝色虚线曲线 */
+/* 自由边为蓝色虚线贝塞尔；父链边为圆角正交实线 */
 .react-flow__edge.mm-free-edge .react-flow__edge-path {
   stroke: var(--blue);
   stroke-dasharray: 4 4;
@@ -195,6 +195,16 @@
 .react-flow__edge.mm-free-edge.selected .react-flow__edge-path {
   stroke: var(--accent);
   stroke-width: 2.5;
+}
+
+/* 确保 SVG 箭头在深浅主题下均可见 */
+.react-flow__edge.mm-tree-edge .react-flow__edge-path {
+  stroke: var(--line-strong);
+  stroke-width: 1.3;
+}
+
+.react-flow__arrowhead polyline {
+  stroke-width: 1.3;
 }
 
 /* 自由连线标签（PRD B2.2 P1「可编辑标签」）：纯文字浮于线条上方（四向 text-shadow 保证跨线可读）。
@@ -231,11 +241,12 @@
   box-shadow: var(--shadow);
 }
 
-/* ── 节点卡片（原型 .node） ── */
+/* ── 节点卡片（原型 .node：规整 210px 宽，自适应高） ── */
 .mm-node {
   position: relative;
-  min-width: 120px;
-  max-width: 220px;
+  width: 210px;
+  min-width: 196px;
+  max-width: 224px;
   cursor: grab;
   text-align: left;
 }
@@ -243,6 +254,7 @@
 .mm-node-body {
   display: flex;
   flex-direction: column;
+  min-height: 76px;
   padding: 12px 14px;
   background: var(--node-bg, var(--surface));
   border: 1px solid var(--node-border, var(--line));
@@ -316,6 +328,56 @@
   text-overflow: ellipsis;
 }
 
+/* 节点卡片语义类型微标（一眼识别踩坑/拍板/进展/待办） */
+.mm-node-markers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.mm-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--marker-color, var(--accent)) 13%, transparent);
+  color: var(--marker-color, var(--accent-text));
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mm-marker:hover {
+  background: color-mix(in srgb, var(--marker-color, var(--accent)) 22%, transparent);
+}
+
+.mm-marker-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--marker-color, var(--accent));
+  flex: none;
+}
+
+.mm-marker-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.mm-marker-more {
+  font-size: 11px;
+  color: var(--ink-3);
+  padding: 0 2px;
+}
+
 /* 底部：首标签 chip + N 条记录 */
 .node-foot {
   display: flex;
@@ -327,7 +389,7 @@
 }
 
 .ntag {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -349,7 +411,7 @@
 }
 
 .nlink {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
   white-space: nowrap;
   border: 0;
@@ -368,24 +430,6 @@
   text-decoration: underline;
 }
 
-/* 形状（05 §4 style.shape，PRD B2.4） */
-.mm-node.shape-rect .mm-node-body {
-  border-radius: 0;
-}
-
-.mm-node.shape-ellipse .mm-node-body {
-  border-radius: 999px;
-  padding: 12px 24px;
-}
-
-.mm-node.shape-diamond .mm-node-body {
-  border-radius: 0;
-  /* 加宽内边距 + 居中，让文本落在菱形中部，避免被左右顶点裁切。 */
-  padding: 12px 30px;
-  text-align: center;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-}
-
 /* 加粗（05 §4 style.bold） */
 .mm-node.bold .node-title {
   font-weight: 700;
@@ -393,8 +437,9 @@
 
 /* 自由便签（PRD B2.5）：紧凑无文本备注卡（琥珀底由 style.color 提供，此处只收尺寸） */
 .mm-node.sticky {
-  min-width: 72px;
-  max-width: 160px;
+  width: auto;
+  min-width: 96px;
+  max-width: 176px;
 }
 
 .mm-node.sticky .mm-node-body {
@@ -402,75 +447,314 @@
   justify-content: center;
 }
 
+.mm-node-placeholder {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
 .mm-node-text {
   display: block;
-  white-space: pre-wrap;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mm-node-input {
-  width: 180px;
+  width: 100%;
   min-height: 24px;
   padding: 2px 4px;
   border: 1px solid var(--accent);
   border-radius: 4px;
   background: var(--surface);
   color: var(--ink);
-  font-size: inherit;
+  font-size: 14px;
+  font-weight: 600;
   font-family: inherit;
   resize: none;
   outline: none;
 }
 
-/* 折叠/展开图标：仅 hover 可见（原型要求，选中浮动工具条已移除） */
-.mm-collapse {
+/* 左缘专属结构/合并手柄（非根节点：悬停/选中显现，与右缘「+」对称，避开 target Handle） */
+.mm-structure-grip {
   position: absolute;
-  left: -14px;
+  left: -24px;
   top: 50%;
   transform: translateY(-50%);
   width: 18px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink-3);
+  cursor: grab;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: var(--shadow);
+}
+
+.mm-structure-grip:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.mm-structure-grip:active {
+  cursor: grabbing;
+}
+
+.mm-node:hover .mm-structure-grip,
+.mm-node.selected .mm-structure-grip {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 正在被结构手柄拖动的源节点微淡 */
+.mm-node.structure-dragging .mm-node-body {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+/* 右缘折叠按钮（放在右缘 source + 手柄右侧，避免与 + 锚点重叠） */
+.mm-collapse-btn {
+  position: absolute;
+  left: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.mm-node:hover .mm-collapse-btn,
+.mm-node.selected .mm-collapse-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mm-anchor-btn {
+  width: 18px;
   height: 18px;
+  display: grid;
+  place-items: center;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
   background: var(--surface);
-  color: var(--ink-3);
-  font-size: 10px;
+  color: var(--ink-2);
+  font-size: 11px;
   line-height: 1;
   cursor: pointer;
   padding: 0;
-  opacity: 0;
+  box-shadow: var(--shadow);
 }
 
-.mm-node:hover .mm-collapse {
-  opacity: 1;
-}
-
-.mm-collapse:hover {
-  color: var(--accent);
+.mm-anchor-btn:hover {
   border-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-soft);
 }
 
-/* 折叠时的子节点数徽标 */
+/* 折叠时的子节点数徽标（右缘居中常驻，避开右缘 source + 手柄） */
 .mm-node-badge {
   position: absolute;
-  top: -8px;
-  right: -8px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
+  left: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 10px;
   background: var(--accent);
   color: var(--on-accent);
   font-size: 11px;
-  line-height: 18px;
+  font-weight: 600;
+  line-height: 20px;
   text-align: center;
+  cursor: pointer;
+  z-index: 4;
 }
 
-/* 拖拽改层级落点候选（03 §4） */
-.mm-node.drop-target .mm-node-body {
+.mm-node-badge:hover {
+  background: var(--accent-hover);
+}
+
+/* 纸带记录拖拽悬停 / 结构拖动落点状态（reparent / reorder / merge） */
+.mm-node.drop-target .mm-node-body,
+.mm-node.intent-reparent .mm-node-body {
   border-color: var(--accent);
   border-style: dashed;
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.mm-node.intent-merge .mm-node-body {
+  border-color: var(--clay);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--clay) 18%, transparent),
+    inset 0 0 0 1px var(--clay);
+}
+
+.mm-drop-line {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  height: 2.5px;
+  background: var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.mm-drop-line.top {
+  top: -7px;
+}
+
+.mm-drop-line.bottom {
+  bottom: -7px;
+}
+
+.mm-drop-line::before,
+.mm-drop-line::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+
+.mm-drop-line::before {
+  left: -3px;
+}
+
+.mm-drop-line::after {
+  right: -3px;
+}
+
+.mm-drop-pill {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.mm-drop-tag {
+  position: absolute;
+  right: 6px;
+  top: -11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.mm-drop-tag.reparent {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.mm-drop-tag.merge {
+  background: var(--clay);
+  color: #ffffff;
+}
+
+/* AI 自动长出的虚线萌芽态（无动画，保持办公静音版质感） */
+.mm-node.draft .mm-node-body {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.mm-draft-badge {
+  position: absolute;
+  right: 8px;
+  top: -10px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+  z-index: 7;
+  white-space: nowrap;
+}
+
+.mm-draft-badge:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.mm-draft-confirm-all {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mm-draft-confirm-all:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* 结构/合并拖动 SVG 虚线覆盖层与光标状态胶囊 */
+.mm-structure-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.mm-structure-pill {
+  position: fixed;
+  pointer-events: none;
+  z-index: 41;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow);
+  font-size: 11px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.mm-structure-pill.reparent,
+.mm-structure-pill.reorder {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.mm-structure-pill.merge {
+  border-color: var(--clay);
+  color: var(--clay);
+  background: var(--surface);
 }
 
 /* 搜索跳转定位（PRD D2）：静态 accent-soft 外环高亮 2s（原型要求无动效，不再闪烁） */
@@ -481,17 +765,45 @@
     var(--shadow);
 }
 
-/* 画布模式连接手柄（PRD B2.2：从节点边缘拖出连线；hover/选中才显示） */
-.mm-node .mm-handle {
+/* 统一弹性画布连接手柄：左侧 target 圆点，右侧 source 为「+」微锚点（单击建子 / 拖动连自由边） */
+.mm-node .mm-handle.mm-handle-target {
   width: 10px;
   height: 10px;
+  left: -5px;
   border: 2px solid var(--surface);
-  background: var(--accent);
+  background: var(--blue);
   opacity: 0;
 }
 
-.mm-node:hover .mm-handle,
-.mm-node.selected .mm-handle {
+.mm-node .mm-handle.mm-handle-source {
+  width: 18px;
+  height: 18px;
+  right: -9px;
+  border: 1px solid var(--blue);
+  background: var(--surface);
+  color: var(--blue);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.mm-node .mm-handle.mm-handle-source::after {
+  content: '+';
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.mm-node .mm-handle.mm-handle-source:hover {
+  background: var(--blue-soft);
+}
+
+.mm-node:hover .mm-handle.mm-handle-target,
+.mm-node.selected .mm-handle.mm-handle-target,
+.mm-node:hover .mm-handle.mm-handle-source,
+.mm-node.selected .mm-handle.mm-handle-source {
   opacity: 1;
 }
 
@@ -512,91 +824,4 @@
 /* 旧验收脚本读取的状态栏文本：原型画布列无状态栏（统计在 60px 工作区头），此处视觉隐藏保留 DOM 文本 */
 .mm-statusbar {
   display: none;
-}
-
-/* ── 错误/保存冲突 toast（原型风格小卡片：surface + 细边框 + 阴影，无出入动效） ── */
-.mm-toast {
-  position: fixed;
-  top: 108px;
-  right: 16px;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 360px;
-  padding: 9px 12px;
-  background: var(--surface);
-  border: 1px solid var(--clay);
-  border-radius: var(--r-panel);
-  box-shadow: var(--shadow);
-  color: var(--clay);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.mm-toast button {
-  border: 0;
-  background: transparent;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  color: inherit;
-  padding: 0;
-}
-
-/* ── 画布→树三选一对话框（07 §5：忽略非树边 / 保持画布 / 仅重排树形部分） ── */
-.mm-dialog-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--overlay);
-}
-
-.mm-dialog {
-  width: min(380px, 86vw);
-  padding: 18px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-panel);
-  box-shadow: 0 16px 48px rgba(30, 32, 28, 0.16);
-  font-size: 12.5px;
-  color: var(--ink-2);
-  line-height: 1.6;
-}
-
-.mm-dialog p {
-  margin: 0 0 8px;
-}
-
-.mm-dialog-title {
-  margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.mm-dialog-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.mm-dialog-actions button {
-  flex: 1;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-control);
-  background: var(--surface);
-  color: var(--ink-2);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.mm-dialog-actions button:hover {
-  border-color: var(--accent);
-  color: var(--accent-text);
 }

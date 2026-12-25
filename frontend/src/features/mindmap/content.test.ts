@@ -1,19 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import {
   addChild,
+  addSibling,
   addStickyNote,
+  confirmAllDraftNodes,
+  confirmDraftNode,
+  countDraftNodes,
   defaultContent,
   deleteNodes,
   deleteSubtree,
   descendants,
+  getOrderedChildren,
+  mergeNodes,
   moveNode,
   nextEdgeId,
   nextNodeId,
   parseContent,
+  reorderSibling,
+  reparentNode,
   serializeContent,
   toggleCollapse,
   updateEdgeLabel,
+  updateNodeNote,
   updateNodesStyle,
+  updateNodeTags,
   updateNodeText,
 } from './content'
 import type { MindmapContent } from './content'
@@ -224,5 +234,165 @@ describe('updateEdgeLabel（自由边标签，PRD B2.2 P1「可编辑标签」�
   it('同值无变化返回原内容（apply 跳过，不产生历史）', () => {
     const c = updateEdgeLabel(withEdge(), 'e1', '依赖关系')
     expect(updateEdgeLabel(c, 'e1', '依赖关系')).toBe(c)
+  })
+})
+
+describe('addSibling / updateNodeNote / updateNodeTags（方案A 检视栏即点即改）', () => {
+  it('addSibling：非根节点挂到同一父节点下，根节点退化为新建子节点', () => {
+    let c = defaultContent()
+    c = addChild(c, 'n1', '兄') // n2
+    const withSib = addSibling(c, 'n2', '弟')
+    expect(withSib.nodes.n3.parentId).toBe('n1')
+    expect(withSib.nodes.n3.text).toBe('弟')
+
+    const fromRoot = addSibling(c, 'n1', '根子')
+    expect(fromRoot.nodes.n3.parentId).toBe('n1')
+  })
+
+  it('updateNodeNote：更新摘句且同值返回原引用', () => {
+    const c = defaultContent()
+    const updated = updateNodeNote(c, 'n1', '记录、思考、检索、交付。')
+    expect(updated.nodes.n1.note).toBe('记录、思考、检索、交付。')
+    expect(updateNodeNote(updated, 'n1', '记录、思考、检索、交付。')).toBe(updated)
+  })
+
+  it('updateNodeTags：去空白、保序去重且同值返回原引用', () => {
+    const c = defaultContent()
+    const updated = updateNodeTags(c, 'n1', [' P0 ', '', '核心', 'P0', 'v1.2'])
+    expect(updated.nodes.n1.tags).toEqual(['P0', '核心', 'v1.2'])
+    expect(updateNodeTags(updated, 'n1', ['P0', '核心', 'v1.2'])).toBe(updated)
+  })
+})
+
+describe('统一弹性画布：order / reparentNode / reorderSibling / mergeNodes', () => {
+  it('reparentNode 重挂节点并维护 order 与可选坐标', () => {
+    let c = defaultContent()
+    c = addChild(c, 'n1', 'A') // n2
+    c = addChild(c, 'n1', 'B') // n3
+    const out = reparentNode(c, 'n3', 'n2', { x: 520.4, y: 80.6 })
+    expect(out.nodes.n3.parentId).toBe('n2')
+    expect(out.nodes.n3.layout).toEqual({ x: 520, y: 81 })
+    expect(getOrderedChildren(out, 'n2')).toEqual(['n3'])
+  })
+
+  it('reorderSibling 支持同父重排与跨父插入', () => {
+    let c = defaultContent()
+    c = addChild(c, 'n1', 'A') // n2
+    c = addChild(c, 'n1', 'B') // n3
+    c = addChild(c, 'n1', 'C') // n4
+    const moved = reorderSibling(c, 'n4', 'n2', 'before')
+    expect(getOrderedChildren(moved, 'n1')).toEqual(['n4', 'n2', 'n3'])
+    const movedAfter = reorderSibling(moved, 'n4', 'n3', 'after')
+    expect(getOrderedChildren(movedAfter, 'n1')).toEqual(['n2', 'n3', 'n4'])
+  })
+
+  it('mergeNodes 无损合并标题/备注/标签/子节点/自由边，并拒绝成环与合并根', () => {
+    let c = defaultContent()
+    c = addChild(c, 'n1', '源节点') // n2
+    c = addChild(c, 'n2', '源孩子') // n3
+    c = addChild(c, 'n1', '目标节点') // n4
+    c = updateNodeNote(c, 'n2', '源备注')
+    c = updateNodeNote(c, 'n4', '目标备注')
+    c = updateNodeTags(c, 'n2', ['P0', '源标签'])
+    c = updateNodeTags(c, 'n4', ['P0', '目标标签'])
+    c = {
+      ...c,
+      edges: [
+        { id: 'e1', source: 'n2', target: 'n4', type: 'free', label: '自环后丢弃' },
+        { id: 'e2', source: 'n1', target: 'n2', type: 'free', label: '依赖' },
+        { id: 'e3', source: 'n1', target: 'n4', type: 'free', label: null },
+      ],
+    }
+
+    expect(mergeNodes(c, 'n1', 'n4')).toBe(c) // 根不可作为 source
+    expect(mergeNodes(c, 'n2', 'n3')).toBe(c) // 不可并入自身后代
+
+    const merged = mergeNodes(c, 'n2', 'n4')
+    expect(merged.nodes.n2).toBeUndefined()
+    expect(merged.nodes.n4.text).toBe('目标节点')
+    expect(merged.nodes.n4.note).toBe('目标备注\n\n【合并自：源节点】\n\n源备注')
+    expect(merged.nodes.n4.tags).toEqual(['P0', '目标标签', '源标签'])
+    expect(merged.nodes.n3.parentId).toBe('n4')
+    // 自环丢弃，重复边 n1->n4 去重并保留非空 label「依赖」
+    expect(merged.edges).toHaveLength(1)
+    expect(merged.edges[0]).toMatchObject({ source: 'n1', target: 'n4', label: '依赖' })
+  })
+
+  it('mergeNodes 当目标标题为空时直接继承源标题', () => {
+    let c = defaultContent()
+    c = addChild(c, 'n1', '源标题') // n2
+    c = addChild(c, 'n1', '') // n3
+    const merged = mergeNodes(c, 'n2', 'n3')
+    expect(merged.nodes.n3.text).toBe('源标题')
+    expect(merged.nodes.n3.note).toBeUndefined()
+  })
+})
+
+describe('AI 草稿新枝：draft / source / 转正纯函数', () => {
+  it('parseContent 保留 draft 与 source 字段', () => {
+    const raw = JSON.stringify({
+      version: 1,
+      rootNodeId: 'n1',
+      nodes: {
+        n1: { id: 'n1', text: '根', style: {}, parentId: null, layout: null, collapsed: false, sticky: false },
+        n2: {
+          id: 'n2',
+          text: '新枝',
+          style: {},
+          parentId: 'n1',
+          layout: { x: 260, y: 0 },
+          collapsed: false,
+          sticky: false,
+          draft: true,
+          source: 'ai',
+        },
+      },
+      edges: [],
+    })
+    const parsed = parseContent(raw)
+    expect(parsed.nodes.n2.draft).toBe(true)
+    expect(parsed.nodes.n2.source).toBe('ai')
+    expect(countDraftNodes(parsed)).toBe(1)
+  })
+
+  it('confirmDraftNode 与 confirmAllDraftNodes 可清除草稿态且幂等', () => {
+    let c = defaultContent()
+    c = addChild(c, 'n1', '新枝1') // n2
+    c = addChild(c, 'n1', '新枝2') // n3
+    c = {
+      ...c,
+      nodes: {
+        ...c.nodes,
+        n2: { ...c.nodes.n2, draft: true, source: 'ai' },
+        n3: { ...c.nodes.n3, draft: true, source: 'ai' },
+      },
+    }
+    expect(countDraftNodes(c)).toBe(2)
+    const one = confirmDraftNode(c, 'n2')
+    expect(one.nodes.n2.draft).toBeUndefined()
+    expect(one.nodes.n3.draft).toBe(true)
+    expect(confirmDraftNode(one, 'n2')).toBe(one)
+
+    const all = confirmAllDraftNodes(one)
+    expect(countDraftNodes(all)).toBe(0)
+    expect(confirmAllDraftNodes(all)).toBe(all)
+  })
+
+  it('编辑标题、调整层级/顺序与合并时自动将草稿新枝转正', () => {
+    let c = defaultContent()
+    c = addChild(c, 'n1', 'A') // n2
+    c = addChild(c, 'n1', 'B') // n3
+    c = {
+      ...c,
+      nodes: {
+        ...c.nodes,
+        n2: { ...c.nodes.n2, draft: true, source: 'ai' },
+        n3: { ...c.nodes.n3, draft: true, source: 'ai' },
+      },
+    }
+    expect(updateNodeText(c, 'n2', 'A改').nodes.n2.draft).toBeUndefined()
+    expect(reparentNode(c, 'n3', 'n2').nodes.n3.draft).toBeUndefined()
+    expect(reorderSibling(c, 'n3', 'n2', 'before').nodes.n3.draft).toBeUndefined()
+    expect(mergeNodes(c, 'n2', 'n3').nodes.n3.draft).toBeUndefined()
   })
 })

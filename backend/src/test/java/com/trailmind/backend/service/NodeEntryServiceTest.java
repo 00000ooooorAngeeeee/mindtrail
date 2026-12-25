@@ -396,4 +396,32 @@ class NodeEntryServiceTest {
 
         verify(nodeEntryMapper, never()).deleteByMindmapAndNodeIds(anyLong(), any());
     }
+
+    @Test
+    void mindmapLinkSummary_aggregates_and_skips_deleted_nodes() {
+        Mindmap mm = mindmap(1L, 3L, jsonOf("n1:根:null", "n2:子:n1"));
+        when(mindmapMapper.selectById(1L)).thenReturn(mm);
+        NodeEntryMapper.NodeTypeRow r1 = new NodeEntryMapper.NodeTypeRow();
+        r1.setNodeId("n2");
+        r1.setType("error");
+        r1.setCnt(2);
+        NodeEntryMapper.NodeTypeRow r2 = new NodeEntryMapper.NodeTypeRow();
+        r2.setNodeId("n2");
+        r2.setType("decision");
+        r2.setCnt(1);
+        NodeEntryMapper.NodeTypeRow deleted = new NodeEntryMapper.NodeTypeRow();
+        deleted.setNodeId("n99");
+        deleted.setType("artifact");
+        deleted.setCnt(3);
+        when(nodeEntryMapper.selectTypesByMindmap(1L)).thenReturn(List.of(r1, r2, deleted));
+
+        Map<String, List<NodeEntryService.NodeTypeBadge>> out = service.mindmapLinkSummary(1L);
+
+        assertEquals(1, out.size());
+        assertEquals(2, out.get("n2").size());
+        assertEquals("error", out.get("n2").get(0).type());
+        assertEquals(2, out.get("n2").get(0).count());
+        assertEquals("decision", out.get("n2").get(1).type());
+        assertEquals(1, out.get("n2").get(1).count());
+    }
 }

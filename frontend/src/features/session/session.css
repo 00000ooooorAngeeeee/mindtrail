@@ -56,7 +56,7 @@
 }
 
 .session-bar .status-badge {
-  font-size: 9.5px;
+  font-size: 11px;
   padding: 1px 7px;
   border-radius: 9px;
   border: 1px solid var(--line);
@@ -77,14 +77,14 @@
 }
 
 .session-span {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-3);
   white-space: nowrap;
 }
 
 .session-repo {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
   max-width: 280px;
   overflow: hidden;
@@ -107,7 +107,7 @@
 }
 
 .session-filter-label {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
   white-space: nowrap;
 }
@@ -120,7 +120,7 @@
   background: var(--surface);
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .session-filter-select:focus {
@@ -137,7 +137,7 @@
   background: transparent;
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -160,7 +160,7 @@
   background: var(--accent);
   color: var(--on-accent);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -240,7 +240,7 @@
 
 .entry-time {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
 }
 
@@ -283,13 +283,16 @@
   margin-bottom: 4px;
 }
 
-.entry-icon {
-  font-size: 12px;
-  line-height: 1;
+.entry-type-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--entry-color, var(--accent));
+  flex: none;
 }
 
 .entry-chip {
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 7px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -299,7 +302,7 @@
 
 .entry-seq {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
   margin-left: auto;
 }
@@ -322,7 +325,7 @@
 }
 
 .tag-chip {
-  font-size: 10px;
+  font-size: 11px;
   padding: 2px 6px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -336,9 +339,18 @@
   margin-top: 6px;
   padding-top: 5px;
   border-top: 1px solid var(--line);
+  opacity: 0;
+}
+
+.entry-card:hover .entry-actions,
+.entry-card:focus-within .entry-actions {
+  opacity: 1;
 }
 
 .entry-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 24px;
   padding: 0 7px;
   border: 1px solid transparent;
@@ -346,7 +358,7 @@
   background: transparent;
   color: var(--ink-3);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -501,7 +513,7 @@
 
 .git-suggest code {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 1px 5px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -510,7 +522,7 @@
 }
 
 .git-suggest .muted {
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .git-suggest button {
@@ -521,7 +533,7 @@
   background: var(--surface);
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -577,7 +589,7 @@
 
 .commit-hash {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 6px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -594,7 +606,7 @@
 
 .commit-meta {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--ink-3);
   white-space: nowrap;
 }
@@ -607,7 +619,7 @@
   background: var(--accent-soft);
   color: var(--accent-text);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -619,7 +631,7 @@
   background: var(--surface);
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -643,7 +655,7 @@
 
 .commit-badge {
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 11px;
   height: 20px;
   padding: 0 7px;
   border: 1px solid var(--line);
@@ -752,7 +764,7 @@
 .commit-detail-hash code {
   word-break: break-all;
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -805,7 +817,7 @@
   padding: 4px 8px;
   cursor: pointer;
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-2);
 }
 
@@ -815,7 +827,7 @@
 
 .commit-diff-stats {
   margin-left: auto;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .diff-added {

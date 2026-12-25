@@ -1,9 +1,10 @@
-// 72px 底部快速记录条（界面原型 02 §6 / README §7）：类型选择 + 输入 + 状态 + 记录。
-// 写入当前会话（App 决定 sessionId）；导图视图下 App 会把新条目挂到当前选中节点。
-// 无会话时给出禁用原因（3 秒后清空状态，无动画，原型要求）。
+// 精简快速记录组件（迁入右侧检视栏底部 & 会话页正文底部）：
+// - 收口为 4 大直觉核心类型胶囊：拍板(decision) / 踩坑(error) / 进展(artifact) / 待办(next)
+// - 全局删除撤销提示由 StatusPill 接管，本组件仅展示自身提交后的 3s 轻反馈
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ENTRY_TYPES, ENTRY_TYPE_LABELS, type EntryType } from '../api/types'
+import type { EntryType } from '../api/types'
 import { loadEntryType, saveEntryType } from '../features/session/typeMemory'
+import { PRIMARY_ENTRY_TYPES, SHORT_TYPE_LABELS } from '../features/mindmap/nodeMarkers'
 import './quick-record.css'
 
 export interface QuickRecordInput {
@@ -17,22 +18,27 @@ export interface QuickRecordResult {
 }
 
 export interface QuickRecordBarProps {
-  /** Ctrl+E 聚焦入口（App 持有）。 */
+  variant?: 'inspector' | 'session'
+  /** 写入目标说明（如「过程记录」或「本次会话」）。 */
+  targetLabel?: string | null
   inputRef?: React.RefObject<HTMLInputElement>
-  /** 无可用会话时的说明；null = 可记录。 */
   disabledReason?: string | null
   onSubmit: (input: QuickRecordInput) => Promise<QuickRecordResult>
 }
 
-export function QuickRecordBar({ inputRef, disabledReason = null, onSubmit }: QuickRecordBarProps) {
+export function QuickRecordBar({
+  variant = 'inspector',
+  targetLabel = null,
+  inputRef,
+  disabledReason = null,
+  onSubmit,
+}: QuickRecordBarProps) {
   const [type, setType] = useState<EntryType>(() => loadEntryType())
   const [text, setText] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
   const localRef = useRef<HTMLInputElement>(null)
   const statusTimer = useRef<number | null>(null)
-  const rootRef = useRef<HTMLDivElement | null>(null)
 
   const ref = inputRef ?? localRef
 
@@ -49,15 +55,11 @@ export function QuickRecordBar({ inputRef, disabledReason = null, onSubmit }: Qu
     [],
   )
 
-  // 点击外部关闭类型菜单（原型无动画，纯显隐）
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [menuOpen])
+  const pickType = (next: EntryType) => {
+    setType(next)
+    saveEntryType(next)
+    ref.current?.focus()
+  }
 
   const submit = async () => {
     const contentMd = text.trim()
@@ -83,65 +85,62 @@ export function QuickRecordBar({ inputRef, disabledReason = null, onSubmit }: Qu
   }
 
   return (
-    <div className="capture" ref={rootRef}>
-      <button
-        className="type-btn"
-        id="typeBtn"
-        type="button"
-        title="切换记录类型"
-        aria-haspopup="listbox"
-        aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((v) => !v)}
-      >
-        <i style={{ background: `var(--type-${type})` }} />
-        <span>{ENTRY_TYPE_LABELS[type]}</span>
-        <span className="caret">▾</span>
-      </button>
-      {menuOpen && (
-        <ul className="type-menu" role="listbox" aria-label="记录类型">
-          {ENTRY_TYPES.map((t) => (
-            <li key={t}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={t === type}
-                className={t === type ? 'active' : ''}
-                onClick={() => {
-                  setType(t)
-                  saveEntryType(t)
-                  setMenuOpen(false)
-                  ref.current?.focus()
-                }}
-              >
-                <i style={{ background: `var(--type-${t})` }} />
-                {ENTRY_TYPE_LABELS[t]}
-              </button>
-            </li>
-          ))}
-        </ul>
+    <div className={`qr qr-${variant}`}>
+      {variant === 'inspector' && (
+        <div className="qr-meta">
+          <span className="qr-target" title={targetLabel ?? undefined}>
+            {targetLabel ? `记到「${targetLabel}」` : '记到本次会话'}
+          </span>
+          {status && (
+            <span className="qr-status" role="status" aria-live="polite">
+              {status}
+            </span>
+          )}
+        </div>
       )}
-      <input
-        ref={ref}
-        className="cap-input"
-        id="capInput"
-        type="text"
-        value={text}
-        placeholder="记录此刻的判断、错误或下一步…"
-        aria-label="快速记录"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            void submit()
-          }
-        }}
-      />
-      <span className="cap-status" id="capStatus" role="status">
-        {status}
-      </span>
-      <button className="cap-btn" id="capBtn" type="button" disabled={busy} onClick={() => void submit()}>
-        {busy ? '记录中…' : '记录'}
-      </button>
+
+      <div className="qr-types" role="radiogroup" aria-label="记录类型">
+        {PRIMARY_ENTRY_TYPES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="radio"
+            aria-checked={type === t}
+            className={`qr-pill${type === t ? ' active' : ''}`}
+            style={{ '--pill-color': `var(--type-${t})` } as React.CSSProperties}
+            onClick={() => pickType(t)}
+          >
+            <i className="qr-dot" aria-hidden="true" />
+            <span>{SHORT_TYPE_LABELS[t]}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="qr-input-row">
+        <input
+          ref={ref}
+          className="qr-input"
+          type="text"
+          value={text}
+          placeholder={disabledReason || '随手记一句，回车保存…'}
+          aria-label="快速记录"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              void submit()
+            }
+          }}
+        />
+        {variant === 'session' && status && (
+          <span className="qr-status" role="status" aria-live="polite">
+            {status}
+          </span>
+        )}
+        <button className="qr-submit" type="button" disabled={busy || !text.trim()} onClick={() => void submit()}>
+          {busy ? '…' : '记录'}
+        </button>
+      </div>
     </div>
   )
 }

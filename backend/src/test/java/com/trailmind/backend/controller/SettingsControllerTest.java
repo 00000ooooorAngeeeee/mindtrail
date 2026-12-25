@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 设置页真实 MySQL 全链路往返（M4 任务四，07 §7「设置页：数据库连接信息展示、主题切换、仓库路径」）：
+ * 设置页真实 SQLite 全链路往返（M4 任务四，07 §7「设置页：数据库连接信息展示、主题切换、仓库路径」）：
  * GET 数据库连接信息（只读展示）→ 主题非法值 400 / dark 往返 → 默认仓库路径非法 400 / 合法往返 →
  * 会话创建回退链（会话 → 工作区 → 全局默认仓库路径）→ 清除路径与主题还原（不污染其它测试）。
  */
@@ -67,9 +67,9 @@ class SettingsControllerTest {
             mockMvc.perform(get("/api/v1/settings"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.code").value(0))
-                    .andExpect(jsonPath("$.data.database.host").value("127.0.0.1"))
-                    .andExpect(jsonPath("$.data.database.port").value(3306))
-                    .andExpect(jsonPath("$.data.database.database").value("trailmind"));
+                    .andExpect(jsonPath("$.data.database.host").value("sqlite"))
+                    .andExpect(jsonPath("$.data.database.port").value(0))
+                    .andExpect(jsonPath("$.data.database.database").value(org.hamcrest.Matchers.containsString("trailmind")));
 
             // 2. 主题切换：非法值 400；dark 往返生效
             mockMvc.perform(put("/api/v1/settings").contentType(JSON)

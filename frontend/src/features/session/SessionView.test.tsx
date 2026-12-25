@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SessionView } from './SessionView'
-import { exportSessionJson, exportSessionMarkdown, getSession, updateSession } from '../../api/sessions'
-import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
+import { exportSessionMarkdown, getSession, updateSession } from '../../api/sessions'
+import { deleteEntry, updateEntry } from '../../api/entries'
 import { bindCommits, getCommitDetail, getCommitDiff, getCommits, getSessionCommits, unbindCommit } from '../../api/git'
-import { filterEntriesByTag, listTags } from '../../api/tags'
 import { MockIntersectionObserver } from '../../test/intersectionObserver'
 import { gitSuggestKey } from './gitTimeline'
 import type { Entry, GitCommit, Session } from '../../api/types'
@@ -13,10 +12,8 @@ vi.mock('../../api/sessions', () => ({
   getSession: vi.fn(),
   updateSession: vi.fn(),
   exportSessionMarkdown: vi.fn(),
-  exportSessionJson: vi.fn(),
 }))
 vi.mock('../../api/entries', () => ({
-  addEntry: vi.fn(),
   updateEntry: vi.fn(),
   deleteEntry: vi.fn(),
 }))
@@ -28,16 +25,10 @@ vi.mock('../../api/git', () => ({
   getCommitDetail: vi.fn(),
   getCommitDiff: vi.fn(),
 }))
-vi.mock('../../api/tags', () => ({
-  listTags: vi.fn(),
-  filterEntriesByTag: vi.fn(),
-}))
 
 const getMock = vi.mocked(getSession)
 const updateSessionMock = vi.mocked(updateSession)
 const exportMock = vi.mocked(exportSessionMarkdown)
-const exportJsonMock = vi.mocked(exportSessionJson)
-const addMock = vi.mocked(addEntry)
 const updateEntryMock = vi.mocked(updateEntry)
 const deleteEntryMock = vi.mocked(deleteEntry)
 const getCommitsMock = vi.mocked(getCommits)
@@ -46,8 +37,6 @@ const bindMock = vi.mocked(bindCommits)
 const unbindMock = vi.mocked(unbindCommit)
 const detailMock = vi.mocked(getCommitDetail)
 const diffMock = vi.mocked(getCommitDiff)
-const listTagsMock = vi.mocked(listTags)
-const filterEntriesMock = vi.mocked(filterEntriesByTag)
 
 const H1 = '1'.repeat(40)
 const H2 = '2'.repeat(40)
@@ -85,7 +74,6 @@ describe('SessionView 会话详情页（时间线条目）', () => {
   beforeEach(() => {
     getMock.mockReset()
     updateSessionMock.mockReset()
-    addMock.mockReset()
     updateEntryMock.mockReset()
     deleteEntryMock.mockReset()
     getCommitsMock.mockReset()
@@ -101,11 +89,6 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     diffMock.mockReset()
     diffMock.mockResolvedValue({ hash: H1, files: [], truncated: false }) // 弹层 diff 预览默认空（既有用例不关心）
     exportMock.mockReset()
-    exportJsonMock.mockReset()
-    listTagsMock.mockReset()
-    filterEntriesMock.mockReset()
-    listTagsMock.mockResolvedValue([])
-    filterEntriesMock.mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -121,7 +104,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     expect(screen.queryByRole('heading', { name: '测试会话' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /返回/ })).not.toBeInTheDocument()
     const list = screen.getByRole('list')
-    expect(within(list).getByText('🎯')).toBeInTheDocument()
+    expect(list.querySelector('.entry-type-dot')).toBeTruthy()
     expect(within(list).getByText('目标')).toBeInTheDocument()
     expect(within(list).getByText('完成目标')).toBeInTheDocument()
     expect(within(list).getByText('错误')).toBeInTheDocument()
@@ -139,7 +122,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     expect(screen.queryByLabelText('记录内容')).not.toBeInTheDocument()
     expect(screen.getByText('完成目标')).toBeInTheDocument()
     expect(screen.getAllByText('编辑').length).toBe(2)
-    expect(screen.getAllByText('插入').length).toBe(2)
+    expect(screen.queryByText('插入')).not.toBeInTheDocument()
   })
 
   it('refreshSignal 变化：重载第 1 页并展示外部写入的新条目（快速记录后刷新）', async () => {
@@ -204,90 +187,6 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     expect(await screen.findByText('改后的内容')).toBeInTheDocument()
   })
 
-  it('编辑条目补记时间：面板预填创建时间，改动后保存携带 createdAt（PRD C2.4）', async () => {
-    updateEntryMock.mockResolvedValue({ id: 12, sessionId: 1, seq: 2, type: 'error', contentMd: '报错了', tags: [], createdAt: '2025-06-01T09:15:30' })
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('报错了')
-
-    fireEvent.click(screen.getAllByText('编辑')[1])
-    const timeInput = screen.getByLabelText('编辑时间') as HTMLInputElement
-    // jsdom 对 datetime-local 归一化：秒为 0 时省略 ":00"
-    expect(timeInput.value).toMatch(/^2025-06-01T09:10(?::00)?$/) // 预填原创建时间
-    fireEvent.change(timeInput, { target: { value: '2025-06-01T09:15:30' } })
-    fireEvent.click(screen.getByText('保存'))
-
-    await waitFor(() =>
-      expect(updateEntryMock).toHaveBeenCalledWith(12, {
-        contentMd: '报错了',
-        type: 'error',
-        createdAt: '2025-06-01T09:15:30',
-      }),
-    )
-    expect(await screen.findByText('09:15')).toBeInTheDocument() // 时间线时间戳随补记更新
-  })
-
-  it('编辑条目不改时间：保存不携带 createdAt（不覆盖原创建时间）', async () => {
-    updateEntryMock.mockResolvedValue({ id: 12, sessionId: 1, seq: 2, type: 'error', contentMd: '报错了', tags: [], createdAt: '2025-06-01T09:10:00' })
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('报错了')
-
-    fireEvent.click(screen.getAllByText('编辑')[1])
-    fireEvent.click(screen.getByText('保存'))
-
-    await waitFor(() => expect(updateEntryMock).toHaveBeenCalledWith(12, { contentMd: '报错了', type: 'error' }))
-  })
-
-  it('插入条目：面板预填当前时间，提交携带 afterSeq 与 createdAt 并重载时间线（PRD C2.5）', async () => {
-    vi.setSystemTime(new Date('2025-06-01T10:30:00'))
-    addMock.mockResolvedValue({ id: 13, sessionId: 1, seq: 2, type: 'action', contentMd: '插入的验证', tags: [], createdAt: '2025-06-01T10:30:00' })
-    getMock
-      .mockResolvedValueOnce(activeSession())
-      .mockResolvedValueOnce({
-        ...activeSession(),
-        entryTotal: 3,
-        entries: [
-          ...(activeSession().entries ?? []),
-          { id: 13, sessionId: 1, seq: 2, type: 'action', contentMd: '插入的验证', tags: [], createdAt: '2025-06-01T10:30:00' },
-        ],
-      })
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('报错了')
-
-    fireEvent.click(screen.getAllByText('插入')[0]) // 第 1 条（seq=1）之后插入
-    expect(screen.getByText('插入到 #1 之后')).toBeInTheDocument()
-    const timeInput = screen.getByLabelText('插入时间') as HTMLInputElement
-    expect(timeInput.value).toMatch(/^2025-06-01T10:30(?::00)?$/) // 默认当前时间（jsdom 省略 ":00"）
-
-    fireEvent.change(screen.getByLabelText('插入内容'), { target: { value: '插入的验证' } })
-    fireEvent.change(timeInput, { target: { value: '2025-06-01T09:45:00' } }) // 补录场景：改到过去
-    const panel = screen.getByText('插入到 #1 之后').closest('.entry-card') as HTMLElement
-    fireEvent.click(within(panel).getByText('插入'))
-
-    await waitFor(() =>
-      expect(addMock).toHaveBeenCalledWith(1, {
-        type: 'action',
-        contentMd: '插入的验证',
-        afterSeq: 1,
-        createdAt: '2025-06-01T09:45:00',
-      }),
-    )
-    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2)) // 提交成功后重载（seq 重排）
-    expect(await screen.findByText('插入的验证')).toBeInTheDocument()
-  })
-
-  it('插入条目：取消不提交，面板关闭', async () => {
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('报错了')
-
-    fireEvent.click(screen.getAllByText('插入')[0])
-    expect(screen.getByText('插入到 #1 之后')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('插入内容'), { target: { value: '不会提交' } })
-    fireEvent.click(screen.getByText('取消'))
-
-    expect(screen.queryByText('插入到 #1 之后')).not.toBeInTheDocument()
-    expect(addMock).not.toHaveBeenCalled()
-  })
-
   it('删除条目：二次确认后调用删除接口', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     deleteEntryMock.mockResolvedValue(undefined)
@@ -322,22 +221,6 @@ describe('SessionView 会话详情页（时间线条目）', () => {
 
     await waitFor(() => expect(updateSessionMock).toHaveBeenCalledWith(1, { status: 'completed', summary: '总结内容' }))
     expect(await screen.findByText('已完成')).toBeInTheDocument()
-  })
-
-  it('已完成会话：插入面板类型下拉仅剩 review/note', async () => {
-    getMock.mockResolvedValue({
-      ...activeSession(),
-      status: 'completed',
-      endedAt: '2025-06-01T11:00:00',
-    })
-    render(<SessionView sessionId={1} />)
-    await screen.findByText('已完成')
-
-    fireEvent.click(screen.getAllByText('插入')[0])
-    const select = screen.getByLabelText('插入类型') as HTMLSelectElement
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(['review', 'note'])
-    // 默认落 review（已完成会话不允许再写 action 类型）
-    expect(select.value).toBe('review')
   })
 
   it('无限滚动：哨兵进入视口自动加载下一页（每页 50，无「加载更多」按钮）', async () => {
@@ -559,85 +442,5 @@ describe('SessionView 会话详情页（时间线条目）', () => {
       URL.createObjectURL = origCreate
       URL.revokeObjectURL = origRevoke
     }
-  })
-
-  it('导出 JSON：调用 JSON 导出接口并以机器可读格式触发下载（PRD C5）', async () => {
-    const origCreate = URL.createObjectURL
-    const origRevoke = URL.revokeObjectURL
-    const createSpy = vi.fn(() => 'blob:mock')
-    const revokeSpy = vi.fn()
-    URL.createObjectURL = createSpy
-    URL.revokeObjectURL = revokeSpy
-    try {
-      exportJsonMock.mockResolvedValue({
-        format: 'trailmind-session-json',
-        version: 1,
-        session: {
-          id: 1,
-          title: '测试会话',
-          status: 'active',
-          workspaceId: 3,
-          workspace: null,
-          repoPath: null,
-          startHead: null,
-          endHead: null,
-          summary: null,
-          startedAt: '2025-06-01T09:00:00',
-          endedAt: null,
-          createdAt: null,
-          updatedAt: null,
-        },
-        entries: [],
-        entryCount: 0,
-      })
-      render(<SessionView sessionId={1} onBack={() => {}} />)
-      await screen.findByText('进行中')
-
-      fireEvent.click(screen.getByText('导出 JSON'))
-
-      await waitFor(() => expect(exportJsonMock).toHaveBeenCalledWith(1))
-      expect(createSpy).toHaveBeenCalled()
-      expect(revokeSpy).toHaveBeenCalled()
-    } finally {
-      URL.createObjectURL = origCreate
-      URL.revokeObjectURL = origRevoke
-    }
-  })
-
-  it('按标签过滤：选择标签后展示该标签命中条目，清除过滤恢复时间线（M4 任务二 D4）', async () => {
-    const s = activeSession()
-    s.workspaceId = 3
-    getMock.mockResolvedValue(s)
-    listTagsMock.mockResolvedValue([{ id: 7, workspaceId: 3, name: '技术选型', entryCount: 1 }])
-    filterEntriesMock.mockResolvedValue([
-      {
-        id: 11,
-        sessionId: 1,
-        seq: 1,
-        type: 'goal',
-        contentMd: '完成目标',
-        createdAt: '2025-06-01T09:02:00',
-        sessionTitle: '测试会话',
-        workspaceId: 3,
-        workspaceName: '项目',
-        tags: ['技术选型'],
-      },
-    ])
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('进行中')
-
-    // 时间线默认可见
-    expect(screen.getByText('报错了')).toBeInTheDocument()
-
-    fireEvent.change(screen.getByLabelText('标签过滤'), { target: { value: '7' } })
-
-    await waitFor(() => expect(filterEntriesMock).toHaveBeenCalledWith(7, 1))
-    expect(await screen.findByTestId('session-tag-filtered')).toBeInTheDocument()
-    expect(within(screen.getByTestId('session-tag-filtered')).getByText('完成目标')).toBeInTheDocument()
-    // 原时间线被替换
-    expect(screen.queryByText('报错了')).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByText('清除过滤'))
-    await waitFor(() => expect(screen.getByText('报错了')).toBeInTheDocument())
   })
 })

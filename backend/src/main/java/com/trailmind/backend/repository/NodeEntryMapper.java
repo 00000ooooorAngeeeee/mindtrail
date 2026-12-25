@@ -56,6 +56,17 @@ public interface NodeEntryMapper extends BaseMapper<NodeEntry> {
     @Select("SELECT node_id, entry_id FROM node_entry WHERE mindmap_id = #{mindmapId}")
     List<NodeRow> selectByMindmap(@Param("mindmapId") Long mindmapId);
 
+    /** 导图节点挂接条目类型汇总（节点卡片彩色语义微标用，单 SQL 聚合无 N+1）。 */
+    @Select("""
+            SELECT ne.node_id, e.type, COUNT(*) AS cnt
+            FROM node_entry ne
+            JOIN entry e ON e.id = ne.entry_id
+            WHERE ne.mindmap_id = #{mindmapId}
+            GROUP BY ne.node_id, e.type
+            ORDER BY cnt DESC, e.type ASC
+            """)
+    List<NodeTypeRow> selectTypesByMindmap(@Param("mindmapId") Long mindmapId);
+
     /** 节点挂接的条目详情（含会话上下文，详情弹层数据源）。 */
     @Select("""
             SELECT e.id, e.session_id, e.seq, e.type, e.content_md, e.created_at, s.title AS session_title
@@ -86,6 +97,37 @@ public interface NodeEntryMapper extends BaseMapper<NodeEntry> {
             WHERE ne.entry_id IN (SELECT id FROM entry WHERE session_id = #{sessionId})
             """)
     List<SessionRefRow> selectBySession(@Param("sessionId") Long sessionId);
+
+    /** 投影行：nodeId + type + cnt（节点卡片类型微标汇总）。 */
+    class NodeTypeRow {
+        private String nodeId;
+        private String type;
+        private Integer cnt;
+
+        public String getNodeId() {
+            return nodeId;
+        }
+
+        public void setNodeId(String nodeId) {
+            this.nodeId = nodeId;
+        }
+
+        public String getType() {
+            return type;
+        }
+
+        public void setType(String type) {
+            this.type = type;
+        }
+
+        public Integer getCnt() {
+            return cnt;
+        }
+
+        public void setCnt(Integer cnt) {
+            this.cnt = cnt;
+        }
+    }
 
     /** 投影行：nodeId + entryId（MyBatis 按下划线转驼峰自动映射）。 */
     class NodeRow {

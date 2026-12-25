@@ -35,14 +35,13 @@ export function EmptyGuide({
           <p className="empty-guide-steps-title">30 秒快速上手</p>
           <ol>
             <li>
-              新建导图后，双击空白处或选中节点按 <kbd>Ctrl+N</kbd> 添加节点，回车确认、Esc 取消
+              新建导图后，悬停节点右侧点击 <strong>＋</strong> 添加子节点，或<strong>右键</strong>节点、画布与连线快速操作
             </li>
             <li>
-              开始会话后，用底部快速记录框写条目：选类型（默认 action）→ 输入 → <kbd>Enter</kbd>{' '}
-              提交，切换画布用 <kbd>Ctrl+1</kbd> / <kbd>Ctrl+2</kbd>
+              点击右侧检视栏直接修改节点标题、斜体摘句与标签；把底部会话记录卡片<strong>拖拽到节点上</strong>即可挂接
             </li>
             <li>
-              随时按 <kbd>Ctrl+K</kbd> 全局搜索，会话结束前导出 Markdown / JSON 留档复盘
+              用底部快速记录条随时记录过程，点击顶部「搜索」按钮全局查找或导出 Markdown / JSON 复盘
             </li>
           </ol>
         </div>

@@ -35,9 +35,15 @@ export function buildNodePath(content: MindmapContent, nodeId: string): string {
   return [...chain].reverse().join(' / ')
 }
 
-/** 候选条目单行预览：首个非空行（超长截断），Markdown 渲染前的一行文本。 */
+/** 候选条目单行预览：首个非空行，清理常见 Markdown 标记后超长截断。 */
 export function previewLine(text: string | null | undefined, max = 60): string {
   const line = (text ?? '').split('\n').find((l) => l.trim()) ?? ''
-  const t = line.trim()
-  return t.length > max ? `${t.slice(0, max)}…` : t
+  const cleaned = line
+    .trim()
+    .replace(/^(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s*)/, '')
+    .replace(/\*\*|__/g, '')
+    .replace(/`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned.length > max ? `${cleaned.slice(0, max)}…` : cleaned
 }

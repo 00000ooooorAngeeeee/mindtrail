@@ -204,46 +204,9 @@ export interface SearchResults {
   sessions: SearchSessionHit[]
 }
 
-// ---- 导出（M4 任务三，PRD B5/C5） ----
+// ---- 导出（PRD B5/C5） ----
 
-/** 会话 JSON 导出（trailmind-session-json v1，06 §4 附录协议；时间为 ISO-8601 秒级字符串）。 */
-export interface SessionJson {
-  id: number
-  title: string
-  status: 'active' | 'completed'
-  workspaceId: number
-  workspace: string | null
-  repoPath: string | null
-  startHead: string | null
-  endHead: string | null
-  summary: string | null
-  startedAt: string | null
-  endedAt: string | null
-  createdAt: string | null
-  updatedAt: string | null
-}
-
-export interface SessionJsonEntry {
-  id: number
-  sessionId: number
-  seq: number
-  type: EntryType
-  contentMd: string
-  tags: string[]
-  commits: string[]
-  createdAt: string | null
-  updatedAt: string | null
-}
-
-export interface SessionJsonExport {
-  format: 'trailmind-session-json'
-  version: number
-  session: SessionJson
-  entries: SessionJsonEntry[]
-  entryCount: number
-}
-
-/** 导图导出产物（POST /mindmaps/{id}/export）：PNG content 为 Base64，OPML content 为 XML 原文，MD content 为 Markdown 大纲原文。 */
+/** 导图导出产物（POST /mindmaps/{id}/export）：PNG content 为 Base64，MD content 为 Markdown 大纲原文。 */
 export interface MindmapExportFile {
   filename: string
   contentType: string
@@ -286,8 +249,6 @@ export interface AppSettings {
   theme: ThemeMode
   defaultRepoPath: string | null
   database: DatabaseInfo
-  /** 自定义快捷键 JSON（null/空=回落默认 03 §5，v1.2 P2）。 */
-  keymap: string | null
 }
 
 /** 按标签筛出的条目（GET /entries?tagId=&sessionId=，含会话上下文供跳转）。 */
@@ -305,6 +266,12 @@ export interface TaggedEntry {
 }
 
 // ---- 导图↔记录联动（v1.1 P1，04 §5 契约补充：节点挂条目 / 条目引用节点） ----
+
+/** 导图节点挂接条目类型汇总徽标（GET /mindmaps/{id}/link-summary）。 */
+export interface NodeTypeBadge {
+  type: EntryType
+  count: number
+}
 
 /** 节点挂接的条目详情（GET /mindmaps/{id}/nodes/{nodeId}/links，详情弹层数据源）。 */
 export interface LinkedEntry {

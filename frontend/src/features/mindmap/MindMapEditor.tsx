@@ -1,14 +1,9 @@
-// 导图编辑器（07 §4 树状 + §5 画布双模式）：React Flow 渲染 + 自研树布局。
-// 树状：点选节点、双击编辑、拖拽改层级（悬停高亮）、折叠/展开、缩放/平移、双击空白加节点、快捷键。
-// 画布（M2 任务一）：自由拖拽（layout 持久化）、自由连线（type=free，可删除）、树→画布平铺、画布→树严格树判定 + 三选一。
-//
-// 界面原型 02 实装（scripts/out/ui-spec.md §3-B）：画布列 DOM 固定为
-//   .mm-editor > .canvas-bar + .stage-wrap > .stage.mm-canvas(ReactFlow) + SessionTape
-// 另经 createPortal 把 NodeInspector 填充进 App 的 300px <aside class="inspector">；
-// 对外用 React.forwardRef 暴露 requestMode / addNode / linkEntryToSelected，经 onViewState 上报视图状态
-// （App 60px 工作区头 meta/seg/新建节点使用）。既有交互全部保留：双模式与「非树边三选一」对话框、
-// 撤销/重做、便签、PNG/OPML/MD 导出、适应视图/整理布局、缩放/平移、框选多选、拖拽改层级、连线标签、
-// 搜索定位静态高亮 2s、挂接弹层与挂接管理对话框、错误 toast。
+// 统一弹性画布导图编辑器：
+// - 取消「树状 / 画布」双模式割裂，所有节点与自由连线在同一画布中共存；
+// - 拖节点本体默认自由移动单节点（弹性拉伸连线）；按住 Shift 拖动整棵子树；绝不误改层级；
+// - 非根节点左缘专属「结构/合并手柄」拖动调层级（中部挂为子节点）、调同级顺序（上下 24%）、按住 Ctrl 拖入合并节点；
+// - 右缘「+」微锚点单击在右侧无重叠处新建子节点，拖动拉出蓝色虚线自由连线；
+// - 「整理布局」仅重排坐标并适应视图，完整保留自由连线与便签，不切模式不弹窗。
 import {
   forwardRef,
   useCallback,
@@ -17,9 +12,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { useKeymap } from '../../utils/useKeymap'
 import {
   Background,
   BackgroundVariant,
@@ -37,93 +32,82 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { exportMindmap, type MindmapExportType } from '../../api/mindmaps'
-import { getMindmapLinks, replaceNodeLinks } from '../../api/linkage'
+import { getMindmapLinks, getMindmapLinkSummary, replaceNodeLinks } from '../../api/linkage'
+import { subscribeLiveEvents } from '../../api/events'
 import { useMindmapStore } from '../../store/useMindmapStore'
-import type { MindmapMode } from '../../store/useMindmapStore'
 import { downloadBase64File, downloadTextFile } from '../../utils/download'
-import { descendants } from './content'
+import { showToast } from '../../utils/toast'
+import { ContextMenu, type ContextMenuItem } from '../../components/ContextMenu'
+import type { QuickRecordInput, QuickRecordResult } from '../../components/QuickRecordBar'
+import { NODE_COLORS } from './nodeStyle'
+import { countDraftNodes, descendants } from './content'
 import type { MindmapContent } from './content'
 import { computeTreeLayout, type LayoutPoint } from './treeLayout'
 import { computeFitViewport, contentExceedsViewport, nodesReadyForFit } from './fitCheck'
-import { MindmapNode, type MindmapRFNode } from './MindmapNode'
+import { hitTestStructureDrop, type NodeRect, type StructureDropIntent } from './structureDrag'
+import { MindmapNode, type MindmapRFNode, type NodeDropIntentView } from './MindmapNode'
 import { FreeEdge, type FreeEdgeData } from './FreeEdge'
 import { NodeInspector } from './NodeInspector'
 import { nodeDisplayText } from './nodeCard'
 import { SessionTape } from '../session/SessionTape'
 import { NodeEntryLinkDialog } from '../linkage/NodeEntryLinkDialog'
 import { NodeLinksPopover } from '../linkage/NodeLinksPopover'
-import type { LinkedEntry } from '../../api/types'
+import type { LinkedEntry, NodeTypeBadge } from '../../api/types'
 import '../linkage/linkage.css'
 import './mindmap.css'
 
-// 节点估宽/高（仅用于拖拽落点中心判定与 jsdom/极端情况下适应视口兜底估算；
-// 真实布局坐标/尺寸完全来自 treeLayout 与 React Flow 测量，不在此压缩或写死）。
-// 原型卡片有标题+摘句+底部记录行，估高取 88 以贴近真实中心。
-const NODE_W = 160
+const NODE_W = 210
 const NODE_H = 88
-// 判定「拖到某节点上」的最大中心距离。
-const DROP_RADIUS = 120
-// React Flow 缩放上下限（与 <ReactFlow minZoom/maxZoom> 一致，兜底适应视口计算复用）。
 const FLOW_MIN_ZOOM = 0.2
 const FLOW_MAX_ZOOM = 2.5
 
 const nodeTypes = { mindmap: MindmapNode }
-
-// 自由连线自定义边（PRD B2.2 P1「可编辑标签」）：标签胶囊渲染 + 双击编辑。
 const edgeTypes = { free: FreeEdge }
 
-/** 导图视图状态（App 60px 工作区头 meta / seg 数据源，scripts/out/ui-spec.md §3-B 契约）。 */
 export interface MindMapViewState {
-  mode: MindmapMode
   nodeCount: number
   dirty: boolean
   saving: boolean
-  /** 纸张会话带当前会话条目数（无会话 = 0）。 */
   entryCount: number
   sessionId: number | null
 }
 
-/** 导图编辑器命令式句柄（App 顶栏 seg / 「＋ 新建节点」/ 快速记录挂接使用）。 */
 export interface MindMapEditorHandle {
-  /** App 工作区头 seg 切换模式；内部沿用 trySwitch 的「非树边三选一」对话框。 */
-  requestMode(next: MindmapMode): void
-  /** App 工作区头「＋ 新建节点」：等价既有 addNodeShortcut（画布模式落点同原逻辑）。 */
   addNode(): void
-  /** 快速记录提交后把新条目挂到当前选中节点；返回节点文本（无选中返回 null）。 */
   linkEntryToSelected(entryId: number): Promise<string | null>
 }
 
 export interface MindMapEditorProps {
   mindmapId: number
-  /** 搜索跳转定位（PRD D2）：加载后选中该节点并静态高亮 2s。 */
   highlightNodeId?: string | null
-  /** App 的 300px 检视栏容器；非空时 createPortal 渲染 NodeInspector。 */
   inspectorSlot: HTMLElement | null
-  /** 本次会话（纸张会话带数据源）；null = 工作区还没有会话。 */
   sessionId: number | null
-  /** 快速记录 / 外部新增条目后自增，用于刷新纸张带并滚到最右。 */
   recordSignal?: number
-  /** 点击会话带中未挂接节点的条目 → 打开会话视图定位（沿用 App handleOpenSessionEntry）。 */
   onOpenEntry?: (sessionId: number, entryId: number, seq: number) => void
-  /** 纸张带头部「本次会话」点击 → 打开会话视图。 */
   onOpenSession?: (sessionId: number) => void
-  /** 无会话空态「开始会话」按钮（可选；App 未接线时按钮仍渲染、点击 no-op）。 */
   onStartSession?: () => void
-  /** 视图状态上报（App 60px 工作区头 meta/seg 使用）。 */
   onViewState?: (s: MindMapViewState) => void
-  /** 关联提交详情所需仓库路径（可选；转发给 NodeInspector，失败静默省略）。 */
   repoPath?: string | null
+  onQuickRecord?: (input: QuickRecordInput) => Promise<QuickRecordResult>
+  quickRecordDisabledReason?: string | null
+  quickRecordInputRef?: React.RefObject<HTMLInputElement>
 }
 
-/**
- * 节点（重）建后显式触发 XYFlow 测量（M2 总验收 GUI 实测修复）。
- * 本应用的节点/手柄是异步重建的（内容加载、增删改、模式切换），XYFlow 的 ResizeObserver 自动测量
- * 在这些场景下不触发——未测量的节点保持 visibility:hidden（画布不可见）且 handleBounds 缺失（自由连线
- * 无法完成）。必须放在 <ReactFlow> 子树内：useUpdateNodeInternals 依赖 ReactFlow 内部 store 上下文，
- * 放在外面拿到的是外层 Provider 的空 store（本应用没有 Provider），调用会静默空转。
- * 注：进入导图的自动适应不再依赖此处的测量触发——改由 InitialFitController 以 rAF 轮询
- * rf.getNodes() 的 measured 为准（见下）。本组件仅负责补齐 handleBounds 供自由连线连接。
- */
+interface StructureDragSession {
+  sourceId: string
+  startScreen: { x: number; y: number }
+  curScreen: { x: number; y: number }
+  ctrlHeld: boolean
+  rects: NodeRect[]
+  intent: StructureDropIntent | null
+}
+
+interface SubtreeDragSnapshot {
+  rootId: string
+  rootStart: XYPosition
+  descendantStarts: Map<string, XYPosition>
+}
+
 function NodeMeasureTrigger({ content }: { content: MindmapContent | null }) {
   const updateNodeInternals = useUpdateNodeInternals()
   useEffect(() => {
@@ -135,88 +119,49 @@ function NodeMeasureTrigger({ content }: { content: MindmapContent | null }) {
   return null
 }
 
-/**
- * 首开/切图/切模式自动适应控制器（根因修复：v1.1 缺陷集「进入导图自动适应」遗留的时序竞态）。
- * 必须挂在 <ReactFlow> 子树内（useReactFlow 依赖 RF store 上下文；父组件 MindMapEditor 在
- * <ReactFlow> 之外拿不到 store）。
- *
- * 旧实现用 ReactFlow 的 fitView prop：其内部 fitViewQueued 在首个 updateNodeInternals 成功时即解析，
- * 而该时刻往往仅部分节点完成测量——getFitViewNodes 会过滤掉未测量节点，包围盒残缺→错配；之后
- * fitViewQueued 已置 false 不再重算。autoFit 兜底又仅在「内容超出视口」时触发，当错配视图缩放过小
- * （内容恰好可见但极小）时也不触发 → 用户须手动多次缩放（百节点/主图/asdfsda 等大图复现）。
- *
- * 07 §19 修复二根因（GUI 实机打点证实，见 docs/07 §19）：曾用 useNodesInitialized() 作为主路径 effect
- * 依赖——全部节点测量完成（nodesInitialized=true）时排程双 rAF 调 fitView 并置 doneKey。但本应用
- * 内容 effect 每次 setNodes(buildNodes(...)) 重建全部节点对象（内容重载 / 挂接 links 到达等触发），
- * React Flow adoptUserNodes 把 measured 重置为 undefined → useNodesInitialized 翻 false → 主 effect
- * 清理函数 cancelAnimationFrame 掉已排程的 fitView（doneKey 已置位阻断重排与 800ms 兜底）。是否失效
- * 取决于 outer rAF 与 cleanup 的子帧竞态：outer 先 fire（排程未追踪的 inner）则 cancel 无效、fitView
- * 照常执行；cleanup 先到则取消 outer、fitView 永不执行、视口停左上角。打点亦证 measured 确会经
- * ResizeObserver 回填（0/11→11/11 约 4ms），故旧 carryMeasured 尝试（保留旧 measured）前提错误、反致
- * 首开失效，已回退。
- *
- * 现改为：主路径 effect 不再依赖 useNodesInitialized（避免重建翻 false 触发清理取消 fitView），改为
- * positions 就绪后以 rAF 轮询 nodesReadyForFit(rf.getNodes(), positions)——store 节点须恰为本图全部
- * 节点且宽高测量完整（07 §25：防切图时 store 残留上一图已测量节点致 fitView 用错边界），就绪即
- * 一次性 fitView 并置 doneKey。重建造成的瞬时 measured 重置不再取消已排程的拟合（effect 不重排），
- * fitView 必然执行。保留 computeFitViewport 兜底（jsdom 无真实布局 / 极端未测量情况，由节点坐标
- * 确定性计算）。
- */
 function InitialFitController({
   positions,
   mindmapId,
-  mode,
   canvasRef,
   onFitDone,
 }: {
   positions: Map<string, LayoutPoint>
   mindmapId: number
-  mode: MindmapMode
   canvasRef: { current: HTMLDivElement | null }
   onFitDone: (key: string, settlesAt: number) => void
 }) {
   const rf = useReactFlow()
   const doneKeyRef = useRef<string | null>(null)
 
-  // 主路径：内容就绪后以 rAF 轮询「全部节点已测量」，就绪即一次性 fitView（包围盒完整，根除残缺错配）。
-  // 不依赖 useNodesInitialized：内容 effect 每次 setNodes(buildNodes) 重建节点对象，React Flow
-  // adoptUserNodes 把 measured 重置为 undefined → useNodesInitialized 翻 false；若作为 effect 依赖，
-  // 其翻 false 时清理函数会 cancelAnimationFrame 掉已排程的 fitView，且 doneKey 已置位阻断重排与
-  // 兜底，导致 fitView 永不执行、视口停左上角（07 §19 修复二根因，GUI 实机打点证实）。改为 effect
-  // 仅依赖 positions/mindmapId/mode，内部 rAF 轮询 rf.getNodes() 实测 measured，全部测量完成即 fitView
-  // 并置 doneKey；重建造成的瞬时 measured 重置不再取消已排程的拟合（effect 不因 nodesInitialized 重排）。
   useEffect(() => {
     if (positions.size === 0) return
-    const key = `${mindmapId}:${mode}`
+    const key = String(mindmapId)
     if (doneKeyRef.current === key) return
     let raf = 0
     let tries = 0
     const tick = () => {
-      if (doneKeyRef.current === key) return // 同 key 重排时直接退出，避免重复 fit
-      // 就绪判定（07 §25）：store 节点须恰为本图全部节点且宽高测量完整——
-      // 防切图时 store 残留上一图已测量节点 / 高度未回填两类竞态导致 fitView 用残缺边界。
+      if (doneKeyRef.current === key) return
       const allMeasured = nodesReadyForFit(rf.getNodes(), positions)
       if (allMeasured) {
         doneKeyRef.current = key
-        rf.fitView({ padding: 0.2, duration: 300 })
-        onFitDone(key, performance.now() + 350)
+        rf.fitView({ padding: 0.2 })
+        onFitDone(key, performance.now() + 80)
         return
       }
-      if (tries > 30) return // ~500ms 仍未就绪：放弃主路径，交由下方 800ms 兜底确定性计算
+      if (tries > 30) return
       tries++
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [positions, mindmapId, mode, rf, onFitDone])
+  }, [positions, mindmapId, rf, onFitDone])
 
-  // 兜底：主路径 rAF 轮询超时仍未测量完成时（真实环境理论不发生 / jsdom 无真实布局），由节点坐标确定性计算。
   useEffect(() => {
     if (positions.size === 0) return
-    const key = `${mindmapId}:${mode}`
+    const key = String(mindmapId)
     if (doneKeyRef.current === key) return
     const timer = window.setTimeout(() => {
-      if (doneKeyRef.current === key) return // 已由主路径（rAF 轮询测量完成）完成
+      if (doneKeyRef.current === key) return
       const wrap = canvasRef.current
       if (!wrap || wrap.clientWidth === 0) return
       const vp = computeFitViewport(
@@ -232,12 +177,19 @@ function InitialFitController({
       if (!vp) return
       rf.setViewport(vp)
       doneKeyRef.current = key
-      onFitDone(key, 0) // 即时无动画，立即放行 autoFit
+      onFitDone(key, 0)
     }, 800)
     return () => window.clearTimeout(timer)
-  }, [positions, mindmapId, mode, canvasRef, rf, onFitDone])
+  }, [positions, mindmapId, canvasRef, rf, onFitDone])
 
   return null
+}
+
+function intentToView(intent: StructureDropIntent | null, nodeId: string): NodeDropIntentView | null {
+  if (!intent || intent.targetId !== nodeId) return null
+  if (intent.kind === 'reparent') return 'reparent'
+  if (intent.kind === 'merge') return 'merge'
+  return intent.position === 'before' ? 'reorder-before' : 'reorder-after'
 }
 
 function buildNodes(
@@ -245,13 +197,17 @@ function buildNodes(
   positions: Map<string, LayoutPoint>,
   childCount: Map<string, number>,
   selectedIds: string[],
-  mode: MindmapMode,
   flashId: string | null,
+  structureDrag: { sourceId: string; intent: StructureDropIntent | null } | null,
   linkage: {
     mindmapId: number
     links: Record<string, number[]>
+    linkSummary: Record<string, NodeTypeBadge[]>
     onShowNodeLinks: (nodeId: string) => void
     onManageLinks: (nodeId: string) => void
+    onDropEntry: (nodeId: string, entryId: number) => void
+    onStartStructureDrag: (nodeId: string, e: ReactPointerEvent<HTMLButtonElement>) => void
+    onConfirmDraft: (nodeId: string) => void
   },
 ): MindmapRFNode[] {
   const out: MindmapRFNode[] = []
@@ -263,29 +219,29 @@ function buildNodes(
       type: 'mindmap',
       position: pos,
       selected: selectedIds.includes(id),
-      // 节点删除走 store + window 键处理（带确认），禁用 React Flow 内建删除避免双删（PRD B2.6 批量删除）。
       deletable: false,
       data: {
         text: n.text,
-        // 界面原型 02 节点卡片：serif 摘句 + 首个标签 chip。
         note: n.note ?? '',
         tags: n.tags ?? [],
         style: n.style,
         sticky: n.sticky,
+        draft: Boolean(n.draft),
         isRoot: id === content.rootNodeId,
         hasChildren: (childCount.get(id) ?? 0) > 0,
         childCount: childCount.get(id) ?? 0,
         collapsed: n.collapsed,
-        // 画布模式：渲染连接手柄；position 保留（工具栏已移除，数据字段不丢）。
-        connectable: mode === 'canvas',
-        position: pos,
-        // 搜索跳转定位（PRD D2）：目标节点静态 accent-soft 高亮 2s（无动画）。
+        dropIntent: structureDrag ? intentToView(structureDrag.intent, id) : null,
+        structureDragging: structureDrag?.sourceId === id,
         flash: id === flashId,
-        // 联动（v1.1 P1）：底部「N 条记录」/挂接详情弹层。
         mindmapId: linkage.mindmapId,
         linkCount: linkage.links[id]?.length ?? 0,
+        linkBadges: linkage.linkSummary[id],
         onShowNodeLinks: linkage.onShowNodeLinks,
         onManageLinks: linkage.onManageLinks,
+        onDropEntry: linkage.onDropEntry,
+        onStartStructureDrag: linkage.onStartStructureDrag,
+        onConfirmDraft: linkage.onConfirmDraft,
       },
     })
   }
@@ -295,17 +251,13 @@ function buildNodes(
 function buildEdges(
   content: MindmapContent,
   positions: Map<string, LayoutPoint>,
-  mode: MindmapMode,
   onUpdateEdgeLabel: FreeEdgeData['onUpdateLabel'],
   selectedEdgeIds: Set<string> = new Set(),
+  editingEdgeId: string | null = null,
+  onEdgeEditDone?: () => void,
 ): Edge[] {
   const out: Edge[] = []
-  // 原型连线：树状 1.3px 实线 line-strong；画布切换为蓝色虚线（§「画布」原型 .app[data-mode=canvas]）。
-  const parentStroke =
-    mode === 'tree'
-      ? { stroke: 'var(--line-strong)', strokeWidth: 1.3 }
-      : { stroke: 'var(--blue)', strokeWidth: 1.3, strokeDasharray: '4 4' }
-  // 父链边（由 parentId 派生，05 §4 语义）：树模式主结构；画布模式保留展示但不可删除。
+  // 父链边：统一使用圆角正交实线（line-strong）+ 箭头
   for (const n of Object.values(content.nodes)) {
     if (!n.parentId || !positions.has(n.id) || !positions.has(n.parentId)) continue
     out.push({
@@ -313,56 +265,35 @@ function buildEdges(
       source: n.parentId,
       target: n.id,
       type: 'smoothstep',
+      className: 'mm-tree-edge',
       deletable: false,
-      selectable: mode === 'tree',
-      style: parentStroke,
+      selectable: true,
+      style: { stroke: 'var(--line-strong)', strokeWidth: 1.3 },
+      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: 'var(--line-strong)' },
+      pathOptions: { borderRadius: 8 },
+    } as Edge)
+  }
+  // 自由连线：始终渲染为蓝色虚线贝塞尔（两头均可见时）
+  for (const e of content.edges) {
+    if (!positions.has(e.source) || !positions.has(e.target)) continue
+    out.push({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      type: 'free',
+      deletable: true,
+      selected: selectedEdgeIds.has(e.id),
+      className: 'mm-free-edge',
+      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: 'var(--blue)' },
+      label: e.label ?? undefined,
+      data: {
+        onUpdateLabel: onUpdateEdgeLabel,
+        forceEdit: editingEdgeId === e.id,
+        onEditDone: onEdgeEditDone,
+      },
     })
   }
-  // 自由连线（type=free，PRD B2.2）：仅画布模式渲染，树视图忽略（PRD B3.3）。
-  // 标签（PRD B2.2 P1「可编辑标签」）：自定义边 FreeEdge 渲染中点胶囊，双击编辑走 store。
-  if (mode === 'canvas') {
-    for (const e of content.edges) {
-      if (!positions.has(e.source) || !positions.has(e.target)) continue
-      out.push({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        type: 'free',
-        deletable: true,
-        // 保留当前选中态：点击选中边会联动取消节点选中 → selectedIds 变化触发本 effect 重建，
-        // 若不带入 selected 标记会把刚选中的边立即「洗掉」，导致按 Delete 无法断开连线（人工验收反馈）。
-        selected: selectedEdgeIds.has(e.id),
-        // 颜色走 CSS 类（mm-free-edge）：内联 style 会压掉选中态变色，选中无高亮反馈（人工验收反馈）。
-        className: 'mm-free-edge',
-        markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: 'var(--blue)' },
-        label: e.label ?? undefined,
-        data: { onUpdateLabel: onUpdateEdgeLabel },
-      })
-    }
-  }
   return out
-}
-
-/** 计算拖拽落点：返回距离拖拽中心最近且在阈值内的目标节点 id（排除自身及其后代），无则 null。 */
-function findDropTarget(
-  draggedId: string,
-  draggedPos: XYPosition,
-  positions: Map<string, LayoutPoint>,
-  exclude: Set<string>,
-): string | null {
-  const cx = draggedPos.x + NODE_W / 2
-  const cy = draggedPos.y + NODE_H / 2
-  let best: string | null = null
-  let bestDist = DROP_RADIUS
-  for (const [id, p] of positions) {
-    if (id === draggedId || exclude.has(id)) continue
-    const d = Math.hypot(p.x + NODE_W / 2 - cx, p.y + NODE_H / 2 - cy)
-    if (d < bestDist) {
-      bestDist = d
-      best = id
-    }
-  }
-  return best
 }
 
 export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>(function MindMapEditor(
@@ -377,24 +308,33 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     onStartSession,
     onViewState,
     repoPath = null,
+    onQuickRecord,
+    quickRecordDisabledReason = null,
+    quickRecordInputRef,
   }: MindMapEditorProps,
   ref,
 ) {
   const load = useMindmapStore((s) => s.load)
   const select = useMindmapStore((s) => s.select)
+  const startEditingNode = useMindmapStore((s) => s.startEditingNode)
   const setSelectedIds = useMindmapStore((s) => s.setSelectedIds)
   const addChild = useMindmapStore((s) => s.addChild)
-  const addStickyNote = useMindmapStore((s) => s.addStickyNote)
+  const addSibling = useMindmapStore((s) => s.addSibling)
+  const updateText = useMindmapStore((s) => s.updateText)
+  const updateNote = useMindmapStore((s) => s.updateNote)
   const updateStyles = useMindmapStore((s) => s.updateStyles)
   const deleteNodes = useMindmapStore((s) => s.deleteNodes)
-  const moveNode = useMindmapStore((s) => s.moveNode)
+  const reparentNode = useMindmapStore((s) => s.reparentNode)
+  const reorderSibling = useMindmapStore((s) => s.reorderSibling)
+  const mergeNodes = useMindmapStore((s) => s.mergeNodes)
+  const confirmDraft = useMindmapStore((s) => s.confirmDraft)
+  const confirmAllDrafts = useMindmapStore((s) => s.confirmAllDrafts)
+  const refreshRemote = useMindmapStore((s) => s.refreshRemote)
+  const tidyLayoutAction = useMindmapStore((s) => s.tidyLayout)
   const moveNodesLayout = useMindmapStore((s) => s.moveNodesLayout)
   const addFreeEdge = useMindmapStore((s) => s.addFreeEdge)
   const removeFreeEdge = useMindmapStore((s) => s.removeFreeEdge)
   const updateEdgeLabel = useMindmapStore((s) => s.updateEdgeLabel)
-  const switchMode = useMindmapStore((s) => s.switchMode)
-  const forceTreeMode = useMindmapStore((s) => s.forceTreeMode)
-  const ignoreFreeEdgesToTree = useMindmapStore((s) => s.ignoreFreeEdgesToTree)
   const save = useMindmapStore((s) => s.save)
   const undo = useMindmapStore((s) => s.undo)
   const redo = useMindmapStore((s) => s.redo)
@@ -404,7 +344,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
   const content = useMindmapStore((s) => s.content)
   const history = useMindmapStore((s) => s.history)
   const selectedIds = useMindmapStore((s) => s.selectedIds)
-  const mode = useMindmapStore((s) => s.mode)
   const error = useMindmapStore((s) => s.error)
   const saving = useMindmapStore((s) => s.saving)
   const dirty = useMindmapStore((s) => s.dirty)
@@ -412,46 +351,44 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
   const [nodes, setNodes, onNodesChange] = useNodesState<MindmapRFNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [zoom, setZoom] = useState(1)
-  // 画布→树遇非树边时的三选一对话框（07 §5）。
-  const [dialogOpen, setDialogOpen] = useState(false)
-  // 画布条右侧小菜单（原型只有「已保存 / 导出」，其余能力收进浮层，避免工具条拥挤）。
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const canvasMenuRef = useRef<HTMLDivElement | null>(null)
-  // 搜索跳转定位（PRD D2）：高亮中的节点 id，2s 后清空（静态 accent-soft，无动画）。
   const [flashId, setFlashId] = useState<string | null>(null)
-  // 导出（PRD B5，M4 任务三）：当前导图 → PNG/OPML/MD；导出前若有未保存修改先保存，保证产物与画布一致。
   const [exporting, setExporting] = useState<MindmapExportType | null>(null)
-  const [exportError, setExportError] = useState<string | null>(null)
-  // 联动操作（解除挂接）错误：与保存/导出错误共用同一个 toast。
-  const [linkError, setLinkError] = useState<string | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; items: ContextMenuItem[]; label: string } | null>(null)
+  const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null)
+  const [structureDrag, setStructureDrag] = useState<StructureDragSession | null>(null)
+  const structureDragRef = useRef<StructureDragSession | null>(null)
+
   const dragging = useRef(false)
-  const dropTargetRef = useRef<string | null>(null)
+  const subtreeDragRef = useRef<SubtreeDragSnapshot | null>(null)
   const rfRef = useRef<ReactFlowInstance<MindmapRFNode, Edge> | null>(null)
-  // 自适应缩放（v1.1 P1）：内容变化后的防抖检查定时器 + 画布容器 ref
   const autoFitTimerRef = useRef<number | null>(null)
   const mmCanvasRef = useRef<HTMLDivElement | null>(null)
-  // 首开/切图自动适应状态（由 InitialFitController 经 onFitDone 回写）：
-  // initialFitKeyRef = 已完成初始适应的入口键 `mindmapId:mode`；initialFitSettlesAtRef = 初始
-  // fitView 动画应结束时刻。autoFit 在此之前禁用，避免用残缺包围盒错配打断动画（首开需多次缩放根因）。
   const initialFitKeyRef = useRef<string | null>(null)
   const initialFitSettlesAtRef = useRef(0)
 
-  // 联动（v1.1 P1）：导图挂接图（nodeId → [entryId]）、挂接详情弹层、挂接管理对话框；
-  // linkVersion = 挂接关系版本号（检视栏据此重拉条目详情）。
   const [links, setLinks] = useState<Record<string, number[]>>({})
+  const [linkSummary, setLinkSummary] = useState<Record<string, NodeTypeBadge[]>>({})
   const [linkVersion, setLinkVersion] = useState(0)
   const [linksPopover, setLinksPopover] = useState<{ nodeId: string; x: number; y: number } | null>(null)
   const [linkDialogNode, setLinkDialogNode] = useState<string | null>(null)
-  // 纸张会话带：条目数上报（onViewState.entryCount）与检视栏「关联记录」定位高亮。
   const [tapeEntryCount, setTapeEntryCount] = useState(0)
   const [tapeFocusEntryId, setTapeFocusEntryId] = useState<number | null>(null)
+  const [liveRecordSignal, setLiveRecordSignal] = useState(0)
 
   const refreshLinks = useCallback(async () => {
     try {
-      setLinks(await getMindmapLinks(mindmapId))
+      const [map, summary] = await Promise.all([
+        getMindmapLinks(mindmapId),
+        getMindmapLinkSummary(mindmapId).catch(() => ({} as Record<string, NodeTypeBadge[]>)),
+      ])
+      setLinks(map)
+      setLinkSummary(summary)
     } catch {
-      setLinks({}) // 挂接图加载失败不阻塞画布（徽标/记录数暂时不展示）
+      setLinks({})
+      setLinkSummary({})
     }
     setLinkVersion((v) => v + 1)
   }, [mindmapId])
@@ -464,21 +401,69 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     void load(mindmapId)
   }, [mindmapId, load])
 
+  // 订阅后端 SSE 实时事件（MCP / Agent 写记录或长新枝时静默热刷新，编辑中不覆盖本地脏状态）
+  useEffect(() => {
+    const syncRemote = () => {
+      if (dragging.current) return
+      if (useMindmapStore.getState().dirty) {
+        showToast('AI 已更新导图，保存或刷新后可见', { durationMs: 3500 })
+        return
+      }
+      void refreshRemote(mindmapId)
+      void refreshLinks()
+    }
+
+    const unsubscribe = subscribeLiveEvents((ev) => {
+      if (ev.kind === 'mindmap' && ev.mindmapId === mindmapId) {
+        syncRemote()
+      } else if (ev.kind === 'links' && (ev.mindmapId == null || ev.mindmapId === mindmapId)) {
+        void refreshLinks()
+      } else if (ev.kind === 'session') {
+        const wsId = useMindmapStore.getState().mindmap?.workspaceId
+        if ((sessionId != null && ev.sessionId === sessionId) || (wsId != null && ev.workspaceId === wsId)) {
+          setLiveRecordSignal((v) => v + 1)
+        }
+      }
+    })
+
+    let visTimer: number | null = null
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return
+      if (visTimer != null) window.clearTimeout(visTimer)
+      visTimer = window.setTimeout(() => {
+        if (!dragging.current && !useMindmapStore.getState().dirty) {
+          void refreshRemote(mindmapId)
+          void refreshLinks()
+        }
+      }, 300)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      unsubscribe()
+      document.removeEventListener('visibilitychange', onVisibility)
+      if (visTimer != null) window.clearTimeout(visTimer)
+    }
+  }, [mindmapId, sessionId, refreshRemote, refreshLinks])
+
+  // 统一坐标解析：折叠节点的后代隐藏；有 layout 的节点保留用户坐标，其余回退树布局坐标。
   const positions = useMemo(() => {
     if (!content) return new Map<string, LayoutPoint>()
-    // 画布模式折叠忽略（05 §4），树布局作为未摆放节点的回退坐标。
-    const tree = computeTreeLayout(content, mode === 'canvas')
-    if (mode === 'tree') return tree
+    const hidden = new Set<string>()
+    for (const n of Object.values(content.nodes)) {
+      if (n.collapsed) {
+        for (const d of descendants(content, n.id)) hidden.add(d)
+      }
+    }
+    const treeFallback = computeTreeLayout(content, false)
     const m = new Map<string, LayoutPoint>()
     for (const [id, n] of Object.entries(content.nodes)) {
-      m.set(id, n.layout ?? tree.get(id) ?? { x: 0, y: 0 })
+      if (hidden.has(id)) continue
+      m.set(id, n.layout ?? treeFallback.get(id) ?? { x: 0, y: 0 })
     }
     return m
-  }, [content, mode])
+  }, [content])
 
-  // 搜索跳转定位：内容就绪后选中目标节点、居中视口并静态高亮 2s（PRD D2「跳转后目标高亮」，
-  // 界面原型 02 要求无动画 → 静态 accent-soft 高亮，不再闪烁）。
-  // highlightedRef 保证同一目标节点只处理一次（内容/坐标变化不重复触发）。
   const highlightedRef = useRef<string | null>(null)
   useEffect(() => {
     if (!highlightNodeId || !content || !content.nodes[highlightNodeId]) return
@@ -488,7 +473,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     setFlashId(highlightNodeId)
     const pos = positions.get(highlightNodeId)
     if (pos) {
-      void rfRef.current?.setCenter(pos.x + NODE_W / 2, pos.y + NODE_H / 2, { zoom: 1, duration: 300 })
+      void rfRef.current?.setCenter(pos.x + NODE_W / 2, pos.y + NODE_H / 2, { zoom: 1 })
     }
     const timer = setTimeout(() => setFlashId(null), 2000)
     return () => clearTimeout(timer)
@@ -503,7 +488,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     return m
   }, [content])
 
-  // 联动：点节点底部「N 条记录」按钮 → 在节点旁弹出挂接详情（flowToScreenPosition 换算屏幕锚点；画布平移/缩放时关闭）
   const openNodeLinks = useCallback(
     (nodeId: string) => {
       const pos = positions.get(nodeId)
@@ -519,23 +503,16 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     setLinkDialogNode(nodeId)
   }, [])
 
-  /** InitialFitController 完成初始适应后回写状态（供 autoFitIfNeeded 守门）。 */
   const handleInitialFitDone = useCallback((key: string, settlesAt: number) => {
     initialFitKeyRef.current = key
     initialFitSettlesAtRef.current = settlesAt
   }, [])
 
-  /**
-   * 自适应缩放（v1.1 P1，PRD §5 P1）：内容变化后仅当节点包围盒超出视口（含边距）才自动 fitView，
-   * 未超出保持用户视野（"不打扰"语义）。实时节点取 React Flow 实例（拖拽后闭包 nodes 滞后）。
-   * 首开/切图的初始适应由 InitialFitController 承担（等待全部测量完成）；在此之前及初始动画进行
-   * 期间跳过，避免用残缺包围盒错配（首开需多次缩放的根因）。
-   */
   const autoFitIfNeeded = useCallback(() => {
     const inst = rfRef.current
     const wrap = mmCanvasRef.current
     if (!inst || !wrap || wrap.clientWidth === 0) return
-    const key = `${mindmapId}:${mode}`
+    const key = String(mindmapId)
     if (initialFitKeyRef.current !== key) return
     if (performance.now() < initialFitSettlesAtRef.current) return
     const b = inst.getNodesBounds(inst.getNodes())
@@ -547,11 +524,10 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         wrap.clientHeight,
       )
     ) {
-      void inst.fitView({ padding: 0.12, duration: 300 })
+      void inst.fitView({ padding: 0.12 })
     }
-  }, [mindmapId, mode])
+  }, [mindmapId])
 
-  /** 双 rAF 等 React Flow 完成节点测量后执行自适应检查（与首帧 fitView 同款时序）。 */
   const scheduleAutoFit = useCallback(() => {
     if (autoFitTimerRef.current != null) {
       window.clearTimeout(autoFitTimerRef.current)
@@ -561,22 +537,17 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     }, 300)
   }, [autoFitIfNeeded])
 
-  /** 画布条「适应视图」按钮：duration 300 平滑动画（与自适应缩放同节奏）。
-   *  首开/切图的自动适应由 InitialFitController 承担（不依赖此按钮）。 */
   const fitToView = useCallback(() => {
-    void rfRef.current?.fitView({ padding: 0.2, duration: 300 })
+    void rfRef.current?.fitView({ padding: 0.2 })
   }, [])
 
-  // 组件卸载清理自适应防抖定时器。
   useEffect(() => () => {
     if (autoFitTimerRef.current != null) window.clearTimeout(autoFitTimerRef.current)
   }, [])
 
-  // 画布条小菜单：点击外部 / Esc 关闭（无动效，纯显隐）。
   useEffect(() => {
     if (!exportMenuOpen && !moreMenuOpen) return
     const onDown = (e: MouseEvent) => {
-      // 注意：本文件从 @xyflow/react 导入了类型 Node，此处 DOM 节点用 HTMLElement 避免类型遮蔽。
       if (!canvasMenuRef.current?.contains(e.target as HTMLElement)) {
         setExportMenuOpen(false)
         setMoreMenuOpen(false)
@@ -596,82 +567,311 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     }
   }, [exportMenuOpen, moreMenuOpen])
 
-  // 窗口/面板尺寸变化：缩小导致内容超出时自动适应（React Flow v12 无 onResize prop，走 window resize）。
   useEffect(() => {
     const onResize = () => scheduleAutoFit()
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [scheduleAutoFit])
 
-  // 布局/内容变化时同步节点与边（拖拽中跳过，避免打断拖拽）。
+  const handleDropEntry = useCallback(
+    async (nodeId: string, entryId: number) => {
+      const current = useMindmapStore.getState().content
+      const targetNode = current?.nodes[nodeId]
+      if (!targetNode) return
+      const existing = links[nodeId] ?? []
+      const label = nodeDisplayText(targetNode.text, '未命名节点')
+      if (existing.includes(entryId)) {
+        select(nodeId)
+        setTapeFocusEntryId(entryId)
+        showToast(`该记录已挂接在「${label}」`, { durationMs: 2500 })
+        return
+      }
+      try {
+        await replaceNodeLinks(mindmapId, nodeId, [...existing, entryId])
+        await refreshLinks()
+        select(nodeId)
+        setTapeFocusEntryId(entryId)
+        showToast(`已将记录挂接到「${label}」`, { durationMs: 3000 })
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : '挂接记录失败', { durationMs: 4000 })
+      }
+    },
+    [links, mindmapId, refreshLinks, select],
+  )
+
+  const handleEdgeEditDone = useCallback(() => setEditingEdgeId(null), [])
+
+  /** 左侧结构/合并手柄：发起指针拖动会话。 */
+  const handleStartStructureDrag = useCallback((sourceId: string, e: ReactPointerEvent<HTMLButtonElement>) => {
+    const inst = rfRef.current
+    if (!inst) return
+    const rects: NodeRect[] = inst.getNodes().map((n) => ({
+      id: n.id,
+      x: n.position.x,
+      y: n.position.y,
+      width: n.measured?.width ?? NODE_W,
+      height: n.measured?.height ?? NODE_H,
+    }))
+    const session: StructureDragSession = {
+      sourceId,
+      startScreen: { x: e.clientX, y: e.clientY },
+      curScreen: { x: e.clientX, y: e.clientY },
+      ctrlHeld: e.ctrlKey || e.metaKey,
+      rects,
+      intent: null,
+    }
+    structureDragRef.current = session
+    setStructureDrag(session)
+  }, [])
+
+  // 监听结构/合并手柄的全局指针与键盘（实时响应 Ctrl 切换与 Escape 取消）。
+  const linksRef = useRef(links)
+  linksRef.current = links
+  const structureActive = structureDrag != null
+  useEffect(() => {
+    if (!structureActive) return
+
+    const updateHit = (curScreen: { x: number; y: number }, ctrlHeld: boolean) => {
+      const prev = structureDragRef.current
+      const inst = rfRef.current
+      const currentContent = useMindmapStore.getState().content
+      if (!prev || !inst || !currentContent) return
+      const flowPos = inst.screenToFlowPosition(curScreen)
+      const intent = hitTestStructureDrop(prev.sourceId, flowPos, ctrlHeld, prev.rects, currentContent)
+      const next: StructureDragSession = { ...prev, curScreen, ctrlHeld, intent }
+      structureDragRef.current = next
+      setStructureDrag(next)
+    }
+
+    const onMove = (e: PointerEvent) => {
+      updateHit({ x: e.clientX, y: e.clientY }, e.ctrlKey || e.metaKey)
+    }
+
+    const onKeyChange = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        structureDragRef.current = null
+        setStructureDrag(null)
+        return
+      }
+      if (e.key === 'Control' || e.key === 'Meta') {
+        const prev = structureDragRef.current
+        if (prev) updateHit(prev.curScreen, e.ctrlKey || e.metaKey)
+      }
+    }
+
+    const onUp = () => {
+      const done = structureDragRef.current
+      structureDragRef.current = null
+      setStructureDrag(null)
+      if (!done || !done.intent) return
+      const currentContent = useMindmapStore.getState().content
+      if (!currentContent) return
+      const srcLabel = nodeDisplayText(currentContent.nodes[done.sourceId]?.text, '未命名节点')
+      const tgtLabel = nodeDisplayText(currentContent.nodes[done.intent.targetId]?.text, '未命名节点')
+
+      if (done.intent.kind === 'reparent') {
+        reparentNode(done.sourceId, done.intent.targetId)
+        showToast(`已将「${srcLabel}」移至「${tgtLabel}」下`, {
+          actionLabel: '撤销',
+          durationMs: 4500,
+          onAction: () => useMindmapStore.getState().undo(),
+        })
+      } else if (done.intent.kind === 'reorder') {
+        reorderSibling(done.sourceId, done.intent.targetId, done.intent.position)
+        showToast(`已调整「${srcLabel}」顺序`, {
+          actionLabel: '撤销',
+          durationMs: 4500,
+          onAction: () => useMindmapStore.getState().undo(),
+        })
+      } else if (done.intent.kind === 'merge') {
+        const targetId = done.intent.targetId
+        const sourceId = done.sourceId
+        const prevSourceLinks = [...(linksRef.current[sourceId] ?? [])]
+        const prevTargetLinks = [...(linksRef.current[targetId] ?? [])]
+        const mergedLinks = Array.from(new Set([...prevTargetLinks, ...prevSourceLinks]))
+        mergeNodes(sourceId, targetId)
+        if (prevSourceLinks.length > 0) {
+          void replaceNodeLinks(mindmapId, targetId, mergedLinks)
+            .then(() => refreshLinks())
+            .catch(() => {
+              showToast('合并节点成功，但关联记录迁移失败', { durationMs: 4000 })
+            })
+        }
+        showToast(`已将「${srcLabel}」合并到「${tgtLabel}」`, {
+          actionLabel: '撤销',
+          durationMs: 5500,
+          onAction: () => {
+            useMindmapStore.getState().undo()
+            if (prevSourceLinks.length > 0 || prevTargetLinks.length > 0) {
+              void Promise.all([
+                replaceNodeLinks(mindmapId, sourceId, prevSourceLinks),
+                replaceNodeLinks(mindmapId, targetId, prevTargetLinks),
+              ])
+                .then(() => refreshLinks())
+                .catch(() => {
+                  /* ignore restore error */
+                })
+            }
+          },
+        })
+      }
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp, { once: true })
+    window.addEventListener('keydown', onKeyChange)
+    window.addEventListener('keyup', onKeyChange)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('keydown', onKeyChange)
+      window.removeEventListener('keyup', onKeyChange)
+    }
+  }, [structureActive, mindmapId, reparentNode, reorderSibling, mergeNodes, refreshLinks])
+
+  useEffect(() => {
+    if (error && content) {
+      showToast(error, { durationMs: 4500 })
+      clearError()
+    }
+  }, [error, content, clearError])
+
+  const handleConfirmDraft = useCallback(
+    (nodeId: string) => {
+      confirmDraft(nodeId)
+      showToast('已确认保留新枝', {
+        actionLabel: '撤销',
+        durationMs: 3500,
+        onAction: () => useMindmapStore.getState().undo(),
+      })
+    },
+    [confirmDraft],
+  )
+
+  const handleConfirmAllDrafts = useCallback(() => {
+    confirmAllDrafts()
+    showToast('已全部确认保留 AI 新枝', {
+      actionLabel: '撤销',
+      durationMs: 4000,
+      onAction: () => useMindmapStore.getState().undo(),
+    })
+  }, [confirmAllDrafts])
+
   useEffect(() => {
     if (!content || dragging.current) return
     setNodes(
-      buildNodes(content, positions, childCount, selectedIds, mode, flashId, {
-        mindmapId,
-        links,
-        onShowNodeLinks: openNodeLinks,
-        onManageLinks: openLinkDialog,
-      }),
+      buildNodes(
+        content,
+        positions,
+        childCount,
+        selectedIds,
+        flashId,
+        structureDrag ? { sourceId: structureDrag.sourceId, intent: structureDrag.intent } : null,
+        {
+          mindmapId,
+          links,
+          linkSummary,
+          onShowNodeLinks: openNodeLinks,
+          onManageLinks: openLinkDialog,
+          onDropEntry: handleDropEntry,
+          onStartStructureDrag: handleStartStructureDrag,
+          onConfirmDraft: handleConfirmDraft,
+        },
+      ),
     )
-    // 函数式更新保留当前边选中态：点击选中边会联动取消节点选中（selectedIds 变化触发本 effect），
-    // 直接重建会把刚选中的边洗掉，导致「选中边按 Delete 断开」失效（人工验收反馈修复）。
     setEdges((current) =>
       buildEdges(
         content,
         positions,
-        mode,
         updateEdgeLabel,
         new Set(current.filter((e) => e.selected).map((e) => e.id)),
+        editingEdgeId,
+        handleEdgeEditDone,
       ),
     )
-    // 自适应缩放（v1.1 P1）：内容/布局变化后，仅当超出视口才自动适应（防抖 300ms）。
-    // 首开/切图的初始适应由 InitialFitController 承担（等待全部测量完成，防抖触发时其通常已完成；
-    // 未完成则 autoFitIfNeeded 守门跳过，不会用残缺包围盒错配）。
     scheduleAutoFit()
-  }, [content, positions, childCount, selectedIds, mode, flashId, mindmapId, links, openNodeLinks, openLinkDialog, updateEdgeLabel, setNodes, setEdges, scheduleAutoFit])
+  }, [
+    content,
+    positions,
+    childCount,
+    selectedIds,
+    flashId,
+    structureDrag,
+    mindmapId,
+    links,
+    linkSummary,
+    openNodeLinks,
+    openLinkDialog,
+    handleDropEntry,
+    handleStartStructureDrag,
+    handleConfirmDraft,
+    updateEdgeLabel,
+    editingEdgeId,
+    handleEdgeEditDone,
+    setNodes,
+    setEdges,
+    scheduleAutoFit,
+  ])
 
-  const trySwitch = useCallback(
-    (next: MindmapMode) => {
-      const r = switchMode(next)
-      if (r === 'non-tree') setDialogOpen(true)
+  // 默认自由移动单个节点（弹性拉伸连线）；按住 Shift 拖动整棵子树。绝不误改层级。
+  const onNodeDragStart = useCallback(
+    (e: MouseEvent | TouchEvent, node: Node) => {
+      dragging.current = true
+      if (e.shiftKey && content && rfRef.current) {
+        const desc = descendants(content, node.id)
+        const descendantStarts = new Map<string, XYPosition>()
+        for (const n of rfRef.current.getNodes()) {
+          if (desc.has(n.id)) descendantStarts.set(n.id, { x: n.position.x, y: n.position.y })
+        }
+        subtreeDragRef.current = {
+          rootId: node.id,
+          rootStart: { x: node.position.x, y: node.position.y },
+          descendantStarts,
+        }
+      } else {
+        subtreeDragRef.current = null
+      }
     },
-    [switchMode],
+    [content],
   )
 
-  const onNodeDragStart = useCallback(() => {
-    dragging.current = true
-    dropTargetRef.current = null
-  }, [])
-
   const onNodeDrag = useCallback(
-    (_e: unknown, node: Node) => {
-      if (!content || mode !== 'tree') return
-      const target = findDropTarget(node.id, node.position, positions, descendants(content, node.id))
-      if (target === dropTargetRef.current) return
-      dropTargetRef.current = target
-      setNodes((nds) => nds.map((n) => ({ ...n, data: { ...n.data, hover: n.id === target } })))
+    (_e: MouseEvent | TouchEvent, node: Node) => {
+      const snap = subtreeDragRef.current
+      if (!snap || snap.rootId !== node.id || snap.descendantStarts.size === 0) return
+      const dx = node.position.x - snap.rootStart.x
+      const dy = node.position.y - snap.rootStart.y
+      setNodes((nds) =>
+        nds.map((n) => {
+          const base = snap.descendantStarts.get(n.id)
+          if (!base) return n
+          return { ...n, position: { x: base.x + dx, y: base.y + dy } }
+        }),
+      )
     },
-    [content, mode, positions, setNodes],
+    [setNodes],
   )
 
   const onNodeDragStop = useCallback(
-    (_e: unknown, node: Node, nodes: Node[]) => {
+    (_e: MouseEvent | TouchEvent, node: Node, draggedNodes: Node[]) => {
       dragging.current = false
-      if (mode === 'canvas') {
-        // 画布：自由摆放，落点坐标写入 layout 持久化（PRD B2.1/B2.6 批量移动：多选拖一个带动全体）。
-        const moved = nodes.filter((n) => selectedIds.includes(n.id))
+      const snap = subtreeDragRef.current
+      subtreeDragRef.current = null
+      if (snap && snap.rootId === node.id && snap.descendantStarts.size > 0) {
+        const dx = node.position.x - snap.rootStart.x
+        const dy = node.position.y - snap.rootStart.y
+        const updates: { id: string; x: number; y: number }[] = [{ id: node.id, x: node.position.x, y: node.position.y }]
+        for (const [id, base] of snap.descendantStarts.entries()) {
+          updates.push({ id, x: base.x + dx, y: base.y + dy })
+        }
+        moveNodesLayout(updates)
+      } else {
+        const moved = selectedIds.includes(node.id) && draggedNodes.length > 0 ? draggedNodes : [node]
         moveNodesLayout(moved.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })))
-        // 自适应缩放：拖出视野后自动拉回（双 rAF 等节点测量完成）
-        requestAnimationFrame(() => requestAnimationFrame(() => autoFitIfNeeded()))
-        return
       }
-      const target = dropTargetRef.current
-      dropTargetRef.current = null
-      const newParent = target ?? content?.rootNodeId
-      if (newParent) moveNode(node.id, newParent)
+      requestAnimationFrame(() => requestAnimationFrame(() => autoFitIfNeeded()))
     },
-    [mode, content, moveNode, moveNodesLayout, selectedIds, autoFitIfNeeded],
+    [moveNodesLayout, selectedIds, autoFitIfNeeded],
   )
 
   const onConnect = useCallback(
@@ -681,7 +881,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     [addFreeEdge],
   )
 
-  // 画布模式删除自由连线（父链边 deletable=false 不会走到这里）。
   const onEdgesDelete = useCallback(
     (deleted: Edge[]) => {
       for (const e of deleted) removeFreeEdge(e.id)
@@ -694,33 +893,27 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     addChild(selectedIds[0] ?? content.rootNodeId)
   }, [content, selectedIds, addChild])
 
+  const deleteIdsWithUndo = useCallback(
+    (ids: string[]) => {
+      if (!content || ids.length === 0) return
+      const deletable = ids.filter((id) => content.nodes[id]?.parentId !== null)
+      if (deletable.length === 0) return
+      const firstTitle = nodeDisplayText(content.nodes[deletable[0]]?.text, '未命名节点')
+      deleteNodes(deletable)
+      const label = deletable.length > 1 ? `已删除 ${deletable.length} 个节点` : `已删除节点「${firstTitle}」`
+      showToast(label, {
+        actionLabel: '撤销',
+        durationMs: 5000,
+        onAction: () => useMindmapStore.getState().undo(),
+      })
+    },
+    [content, deleteNodes],
+  )
+
   const deleteSelected = useCallback(() => {
-    if (!content || selectedIds.length === 0) return
-    // 过滤根节点（不可删）；批量删除走 deleteNodes 并集去重（PRD B2.6）。
-    const deletable = selectedIds.filter((id) => content.nodes[id]?.parentId !== null)
-    if (deletable.length === 0) return
-    const subtree = deletable.reduce((sum, id) => sum + descendants(content, id).size, 0)
-    const msg =
-      deletable.length > 1
-        ? `删除 ${deletable.length} 个节点${subtree > 0 ? `及其 ${subtree} 个子节点` : ''}？`
-        : subtree > 0
-          ? `删除该节点及其 ${subtree} 个子节点？`
-          : '删除该节点？'
-    if (window.confirm(msg)) deleteNodes(deletable)
-  }, [selectedIds, content, deleteNodes])
+    deleteIdsWithUndo(selectedIds)
+  }, [deleteIdsWithUndo, selectedIds])
 
-  // 自由便签（PRD B2.5）：在画布视口中心落一张无文本备注卡。
-  const addSticky = useCallback(() => {
-    if (!content || !rfRef.current) return
-    const rect = mmCanvasRef.current?.getBoundingClientRect()
-    const center = rect
-      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-      : { x: window.innerWidth / 2, y: window.innerHeight / 2 }
-    const p = rfRef.current.screenToFlowPosition(center)
-    addStickyNote({ x: Math.round(p.x), y: Math.round(p.y) })
-  }, [content, addStickyNote])
-
-  /** 选中并居中某个节点（纸张带点击挂接条目 / 检视栏「在地图中定位」）。 */
   const locateNode = useCallback(
     (nodeId: string) => {
       const state = useMindmapStore.getState()
@@ -730,22 +923,14 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
       if (pos && rfRef.current) {
         void rfRef.current.setCenter(pos.x + NODE_W / 2, pos.y + NODE_H / 2, {
           zoom: rfRef.current.getZoom(),
-          duration: 300,
         })
       }
     },
     [positions, select],
   )
 
-  /** 纸张带点击已挂接条目 → 选中对应节点（保持在画布上下文）。 */
-  const handleTapeSelectNode = useCallback(
-    (nodeId: string) => {
-      locateNode(nodeId)
-    },
-    [locateNode],
-  )
+  const handleTapeSelectNode = useCallback((nodeId: string) => locateNode(nodeId), [locateNode])
 
-  /** 检视栏关联记录点击：纸张带高亮该条目；若条目不属于当前会话则跳转会话视图定位。 */
   const handleInspectorEntry = useCallback(
     (entry: LinkedEntry) => {
       setTapeFocusEntryId(entry.entryId)
@@ -756,20 +941,34 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     [sessionId, onOpenEntry],
   )
 
-  /** 检视栏「解除挂接」：清空该节点全部挂接并刷新挂接图（失败经 toast 提示）。 */
   const unlinkSelectedNode = useCallback(
     async (nodeId: string) => {
       try {
         await replaceNodeLinks(mindmapId, nodeId, [])
         await refreshLinks()
       } catch (e) {
-        setLinkError(e instanceof Error ? e.message : '解除挂接失败')
+        showToast(e instanceof Error ? e.message : '解除挂接失败', { durationMs: 4000 })
       }
     },
     [mindmapId, refreshLinks],
   )
 
-  /** 快速记录提交后把新条目挂到当前选中节点；返回节点文本（无选中返回 null）。 */
+  const handleToggleEntryLink = useCallback(
+    async (nodeId: string, entryId: number, linked: boolean) => {
+      const existing = links[nodeId] ?? []
+      const next = linked
+        ? existing.includes(entryId) ? existing : [...existing, entryId]
+        : existing.filter((id) => id !== entryId)
+      try {
+        await replaceNodeLinks(mindmapId, nodeId, next)
+        await refreshLinks()
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : '更新挂接失败', { durationMs: 4000 })
+      }
+    },
+    [links, mindmapId, refreshLinks],
+  )
+
   const linkEntryToSelected = useCallback(
     async (entryId: number): Promise<string | null> => {
       const state = useMindmapStore.getState()
@@ -791,46 +990,40 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
   useImperativeHandle(
     ref,
     () => ({
-      requestMode: trySwitch,
       addNode: addNodeShortcut,
       linkEntryToSelected,
     }),
-    [trySwitch, addNodeShortcut, linkEntryToSelected],
+    [addNodeShortcut, linkEntryToSelected],
   )
 
-  // 视图状态上报（浅比较去重：仅当上报键变化时调用，避免 App setState → render → 再上报的循环）。
   const reportedStateRef = useRef('')
   useEffect(() => {
-    const key = `${mode}|${content ? Object.keys(content.nodes).length : 0}|${dirty}|${saving}|${tapeEntryCount}|${sessionId ?? 'null'}`
+    const key = `${content ? Object.keys(content.nodes).length : 0}|${dirty}|${saving}|${tapeEntryCount}|${sessionId ?? 'null'}`
     if (reportedStateRef.current === key) return
     reportedStateRef.current = key
     onViewState?.({
-      mode,
       nodeCount: content ? Object.keys(content.nodes).length : 0,
       dirty,
       saving,
       entryCount: tapeEntryCount,
       sessionId,
     })
-  }, [mode, content, dirty, saving, tapeEntryCount, sessionId, onViewState])
+  }, [content, dirty, saving, tapeEntryCount, sessionId, onViewState])
 
-  /** 纸张带条目数上报（稳定回调，避免纸带 effect 抖动）。 */
   const handleTapeEntryCount = useCallback((n: number) => {
     setTapeEntryCount((prev) => (prev === n ? prev : n))
   }, [])
 
-  /** 导出当前导图：先保存未落库修改（避免导出旧数据），再调后端生成产物并下载。 */
   const handleExport = async (type: MindmapExportType) => {
     if (!mindmap || exporting) return
     if (useMindmapStore.getState().dirty) {
       await useMindmapStore.getState().save()
     }
     if (useMindmapStore.getState().dirty) {
-      setExportError('导图尚未保存成功，无法导出')
+      showToast('导图尚未保存成功，无法导出', { durationMs: 4000 })
       return
     }
     setExporting(type)
-    setExportError(null)
     try {
       const file = await exportMindmap(mindmap.id, type)
       if (type === 'PNG') {
@@ -838,50 +1031,46 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
       } else {
         downloadTextFile(file.filename, file.content, file.contentType)
       }
+      showToast(`已导出 ${type}`, { durationMs: 2500 })
     } catch (e) {
-      setExportError(e instanceof Error ? e.message : '导出失败')
+      showToast(e instanceof Error ? e.message : '导出失败', { durationMs: 4000 })
     } finally {
       setExporting(null)
     }
   }
 
-  /** 画布条「整理布局」：画布模式回树状（自动整理）；树状模式等于重新适应视图。 */
+  /** 整理布局：仅按当前树结构重排坐标并适应视图，完整保留自由连线与便签，支持撤销。 */
   const tidyLayout = useCallback(() => {
-    if (mode === 'canvas') trySwitch('tree')
-    else fitToView()
-  }, [mode, trySwitch, fitToView])
+    if (!content) return
+    tidyLayoutAction()
+    requestAnimationFrame(() => rfRef.current?.fitView({ padding: 0.2 }))
+    showToast('已整理布局', {
+      actionLabel: '撤销',
+      durationMs: 4500,
+      onAction: () => useMindmapStore.getState().undo(),
+    })
+  }, [content, tidyLayoutAction])
 
-  // 快捷键（08 §4.3 / 03 §5，v1.2 P2 起读自定义 keymap）：Ctrl+N 加节点、Delete 删除、Ctrl+S 保存、Ctrl+Z 撤销、Ctrl+Shift+Z 重做、Ctrl+1/2 切换模式；Ctrl+Y 为重做别名（非可定制项，保留习惯）。
-  const { matches } = useKeymap()
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) return
-      if (matches('save', e)) {
-        e.preventDefault()
-        void save()
-      } else if (matches('undo', e)) {
+      if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)) return
+      const mod = e.ctrlKey || e.metaKey
+      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault()
         undo()
-      } else if (matches('redo', e)) {
+      } else if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
         e.preventDefault()
         redo()
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
-        // Ctrl+Y 重做别名（非 §5 可定制项，保留习惯）
+      } else if (e.key === 'Tab' && content) {
         e.preventDefault()
-        redo()
-      } else if (matches('newNode', e)) {
+        addChild(selectedIds[0] ?? content.rootNodeId)
+      } else if (e.key === 'Enter' && content && selectedIds.length > 0 && !useMindmapStore.getState().editingNodeId) {
         e.preventDefault()
-        addNodeShortcut()
-      } else if (matches('modeTree', e)) {
-        e.preventDefault()
-        trySwitch('tree')
-      } else if (matches('modeCanvas', e)) {
-        e.preventDefault()
-        trySwitch('canvas')
-      } else if (matches('deleteSelected', e)) {
-        // 人工验收反馈修复：原逻辑只要有选中节点就接管 Delete，导致选中连线后按 Delete 无法断开连线。
-        // 现仅在「有选中节点且未选中自由边」时接管；选中边时放行给 React Flow 删除链路。
+        const targetId = selectedIds[0]
+        if (content.nodes[targetId]?.parentId === null) addChild(targetId)
+        else addSibling(targetId)
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
         const hasEdgeSelected = edges.some((ed) => ed.selected)
         if (selectedIds.length > 0 && !hasEdgeSelected) {
           e.preventDefault()
@@ -891,32 +1080,225 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [matches, save, undo, redo, addNodeShortcut, deleteSelected, selectedIds, trySwitch, edges])
+  }, [undo, redo, addChild, addSibling, deleteSelected, selectedIds, content, edges])
+
+  const handleNodeContextMenu = useCallback(
+    (e: React.MouseEvent, rfNode: MindmapRFNode) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!content) return
+      const target = content.nodes[rfNode.id]
+      if (!target) return
+      const idsForAction = selectedIds.includes(rfNode.id) ? selectedIds : [rfNode.id]
+      if (!selectedIds.includes(rfNode.id)) select(rfNode.id)
+      const isTargetRoot = target.parentId === null
+      const canMoveToRoot = !isTargetRoot && target.parentId !== content.rootNodeId
+      const items: ContextMenuItem[] = [
+        ...(target.draft
+          ? [
+              {
+                label: '✓ 确认保留此新枝',
+                onClick: () => handleConfirmDraft(rfNode.id),
+              } as ContextMenuItem,
+              { type: 'divider' } as ContextMenuItem,
+            ]
+          : []),
+        {
+          label: '＋ 新建子节点',
+          hint: 'Tab',
+          onClick: () => addChild(rfNode.id),
+        },
+        {
+          label: '＋ 新建同级节点',
+          hint: 'Enter',
+          disabled: isTargetRoot,
+          onClick: () => addSibling(rfNode.id),
+        },
+        ...(canMoveToRoot
+          ? [
+              {
+                label: '移到根节点下',
+                onClick: () => {
+                  reparentNode(rfNode.id, content.rootNodeId)
+                  showToast('已移到根节点下', {
+                    actionLabel: '撤销',
+                    durationMs: 4000,
+                    onAction: () => useMindmapStore.getState().undo(),
+                  })
+                },
+              } as ContextMenuItem,
+            ]
+          : []),
+        {
+          label: '重命名标题',
+          onClick: () => startEditingNode(rfNode.id),
+        },
+        {
+          label: '挂接会话记录…',
+          onClick: () => openLinkDialog(rfNode.id),
+        },
+        { type: 'divider' },
+        {
+          type: 'colors',
+          label: '节点颜色',
+          colors: NODE_COLORS.map((c) => ({
+            id: c.id,
+            label: c.label,
+            bg: c.bg,
+            border: c.border,
+            active: target.style.color === c.id,
+            onSelect: () => updateStyles(idsForAction, { color: c.id }),
+          })),
+        },
+        { type: 'divider' },
+        {
+          label: idsForAction.length > 1 ? `删除选中的 ${idsForAction.length} 个节点` : '删除节点',
+          hint: 'Del',
+          danger: true,
+          disabled: idsForAction.every((id) => content.nodes[id]?.parentId === null),
+          onClick: () => deleteIdsWithUndo(idsForAction),
+        },
+      ]
+      setContextMenu({ x: e.clientX, y: e.clientY, items, label: '节点操作菜单' })
+    },
+    [content, selectedIds, select, addChild, addSibling, reparentNode, handleConfirmDraft, startEditingNode, openLinkDialog, updateStyles, deleteIdsWithUndo],
+  )
+
+  const handlePaneContextMenu = useCallback(
+    (e: React.MouseEvent | MouseEvent) => {
+      e.preventDefault()
+      if (!content) return
+      const clientX = e.clientX
+      const clientY = e.clientY
+      const flowPos = rfRef.current?.screenToFlowPosition({ x: clientX, y: clientY })
+      const items: ContextMenuItem[] = [
+        {
+          label: '＋ 在此新建节点',
+          onClick: () => {
+            if (flowPos) {
+              addChild(selectedIds[0] ?? content.rootNodeId, { x: Math.round(flowPos.x), y: Math.round(flowPos.y) })
+            } else {
+              addChild(selectedIds[0] ?? content.rootNodeId)
+            }
+          },
+        },
+        {
+          label: '整理并适应视图',
+          onClick: () => tidyLayout(),
+        },
+        { type: 'divider' },
+        { label: '导出 PNG 图片', onClick: () => void handleExport('PNG') },
+        { label: '导出 Markdown 大纲', onClick: () => void handleExport('MD') },
+      ]
+      setContextMenu({ x: clientX, y: clientY, items, label: '画布操作菜单' })
+    },
+    [content, selectedIds, addChild, tidyLayout],
+  )
+
+  const handleEdgeContextMenu = useCallback(
+    (e: React.MouseEvent, edge: Edge) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (edge.type === 'free') {
+        setContextMenu({
+          x: e.clientX,
+          y: e.clientY,
+          label: '连线操作菜单',
+          items: [
+            { label: '编辑连线文字', onClick: () => setEditingEdgeId(edge.id) },
+            { type: 'divider' },
+            {
+              label: '断开此连线',
+              danger: true,
+              onClick: () => {
+                removeFreeEdge(edge.id)
+                showToast('已断开连线', {
+                  actionLabel: '撤销',
+                  durationMs: 4500,
+                  onAction: () => useMindmapStore.getState().undo(),
+                })
+              },
+            },
+          ],
+        })
+      } else {
+        setContextMenu({
+          x: e.clientX,
+          y: e.clientY,
+          label: '分支连线菜单',
+          items: [
+            { label: '选中子节点', onClick: () => select(edge.target) },
+            { label: '＋ 新建同级分支', onClick: () => addSibling(edge.target) },
+          ],
+        })
+      }
+    },
+    [removeFreeEdge, select, addSibling],
+  )
 
   const nodeCount = content ? Object.keys(content.nodes).length : 0
-  // 检视栏展示「首个选中节点」；外观操作批量应用到全部选中（PRD B2.6 批量设色），与旧样式面板一致。
+  const draftCount = useMemo(() => (content ? countDraftNodes(content) : 0), [content])
+  const draftNodesList = useMemo(() => {
+    if (!content) return []
+    return Object.values(content.nodes)
+      .filter((n) => n.draft)
+      .map((n) => ({ id: n.id, text: n.text }))
+  }, [content])
   const selectedNode = content && selectedIds.length > 0 ? (content.nodes[selectedIds[0]] ?? null) : null
   const selectedLinkCount = selectedNode ? (links[selectedNode.id]?.length ?? 0) : 0
-  const toastText = error ?? exportError ?? linkError
+
+  const handleInspectorQuickRecord = useCallback(
+    async (input: QuickRecordInput): Promise<QuickRecordResult> => {
+      if (!onQuickRecord) return { ok: false, message: '暂不可记录' }
+      const res = await onQuickRecord(input)
+      if (res.ok) {
+        setLiveRecordSignal((v) => v + 1)
+        void refreshLinks()
+      }
+      return res
+    },
+    [onQuickRecord, refreshLinks],
+  )
+
+  // 左侧结构拖动手柄的光标胶囊文案
+  const structurePillText = useMemo(() => {
+    if (!structureDrag || !content) return ''
+    const intent = structureDrag.intent
+    if (!intent) {
+      return structureDrag.ctrlHeld ? '松开取消 · 移到目标节点合并' : '拖动调层级/顺序 · 按住 Ctrl 合并'
+    }
+    const tgt = nodeDisplayText(content.nodes[intent.targetId]?.text, '未命名节点')
+    if (intent.kind === 'merge') return `合并到「${tgt}」`
+    if (intent.kind === 'reparent') return `挂到「${tgt}」下`
+    return intent.position === 'before' ? `移到「${tgt}」上方` : `移到「${tgt}」下方`
+  }, [structureDrag, content])
 
   return (
     <div className="mm-editor canvas">
-      {/* 40px 画布工具条（原型 .canvas-bar）：左 缩放（点击适应视图）/ 整理布局；
-          右 已保存 / 导出 ▾（PNG·OPML·MD）/ ⋯（撤销·重做·适应视图·便签），菜单为白底细边框浮层。 */}
       <div className="canvas-bar">
         <button type="button" className="text-btn zoom" onClick={fitToView} title="适应视图">
           {Math.round(zoom * 100)}%
         </button>
-        <button type="button" className="text-btn" onClick={tidyLayout} title="整理布局（画布模式回到树状自动布局）">
+        <button type="button" className="text-btn" onClick={tidyLayout} title="整理布局（保留自由连线与便签，支持撤销）">
           整理布局
         </button>
+        {draftCount > 0 && (
+          <button
+            type="button"
+            className="mm-draft-confirm-all"
+            onClick={handleConfirmAllDrafts}
+            title="将所有 AI 新增的虚线萌芽节点转为正式节点"
+          >
+            {draftCount} 个新枝 · 全部确认
+          </button>
+        )}
         <div className="right mm-toolbar-actions" ref={canvasMenuRef}>
           <button
             type="button"
             className="text-btn save-state"
             onClick={() => void save()}
             disabled={saving || !dirty}
-            title="保存（Ctrl+S）"
+            title="保存（已开启自动保存）"
           >
             {saving ? '保存中…' : dirty ? '未保存' : '已保存'}
           </button>
@@ -948,17 +1330,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                   }}
                 >
                   {exporting === 'PNG' ? '导出中…' : '导出 PNG'}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={exporting != null}
-                  onClick={() => {
-                    setExportMenuOpen(false)
-                    void handleExport('OPML')
-                  }}
-                >
-                  {exporting === 'OPML' ? '导出中…' : '导出 OPML'}
                 </button>
                 <button
                   type="button"
@@ -1022,41 +1393,12 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                 >
                   适应视图
                 </button>
-                {mode === 'canvas' && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMoreMenuOpen(false)
-                      addSticky()
-                    }}
-                  >
-                    ＋便签
-                  </button>
-                )}
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {toastText && content && (
-        <div className="mm-toast" role="alert">
-          <span>{toastText}</span>
-          <button
-            onClick={() => {
-              clearError()
-              setExportError(null)
-              setLinkError(null)
-            }}
-            title="关闭"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* 画布 + 80px 纸张会话带（原型 .stage-wrap > .stage.mm-canvas + .tape） */}
       <div className="stage-wrap">
         {content == null ? (
           <div className={`mm-center${error != null ? ' error' : ''}`} role={error != null ? 'alert' : undefined}>
@@ -1072,22 +1414,22 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onSelectionChange={(p) => setSelectedIds(p.nodes.map((n) => n.id))}
-              selectionOnDrag={mode === 'canvas'}
-              panOnDrag={mode === 'canvas' ? [1, 2] : true}
+              selectionOnDrag={false}
+              selectionKeyCode="Shift"
+              multiSelectionKeyCode="Shift"
+              panOnDrag={true}
               deleteKeyCode={['Backspace', 'Delete']}
               onPaneClick={(e) => {
-                if (e.detail === 2) {
-                  // 双击空白加节点（03 §4）：画布模式落在点击处。
-                  if (mode === 'canvas' && rfRef.current) {
-                    const p = rfRef.current.screenToFlowPosition({ x: e.clientX, y: e.clientY })
-                    if (content) addChild(selectedIds[0] ?? content.rootNodeId, { x: Math.round(p.x), y: Math.round(p.y) })
-                  } else {
-                    addNodeShortcut()
-                  }
+                if (e.detail === 2 && rfRef.current && content) {
+                  const p = rfRef.current.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+                  addChild(selectedIds[0] ?? content.rootNodeId, { x: Math.round(p.x), y: Math.round(p.y) })
                 } else {
                   select(null)
                 }
               }}
+              onNodeContextMenu={handleNodeContextMenu}
+              onPaneContextMenu={handlePaneContextMenu}
+              onEdgeContextMenu={handleEdgeContextMenu}
               onNodeDragStart={onNodeDragStart}
               onNodeDrag={onNodeDrag}
               onNodeDragStop={onNodeDragStop}
@@ -1095,9 +1437,9 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
               onEdgesDelete={onEdgesDelete}
               onMove={(_, viewport) => {
                 setZoom(viewport.zoom)
-                setLinksPopover(null) // 画布平移/缩放时关闭挂接弹层（锚点随之失效）
+                setLinksPopover(null)
               }}
-              nodesConnectable={mode === 'canvas'}
+              nodesConnectable={true}
               nodesFocusable={false}
               minZoom={FLOW_MIN_ZOOM}
               maxZoom={FLOW_MAX_ZOOM}
@@ -1106,13 +1448,11 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                 rfRef.current = inst
               }}
             >
-              {/* 点阵背景（原型：var(--dot)，22px 间距） */}
-              <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="var(--dot)" />
+              <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} color="var(--dot)" />
               <NodeMeasureTrigger content={content} />
               <InitialFitController
                 positions={positions}
                 mindmapId={mindmapId}
-                mode={mode}
                 canvasRef={mmCanvasRef}
                 onFitDone={handleInitialFitDone}
               />
@@ -1125,7 +1465,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
           links={links}
           selectedNodeId={selectedNode?.id ?? null}
           highlightEntryId={tapeFocusEntryId}
-          recordSignal={recordSignal}
+          recordSignal={recordSignal + liveRecordSignal}
           onSelectNode={handleTapeSelectNode}
           onOpenEntry={onOpenEntry}
           onOpenSession={onOpenSession}
@@ -1134,36 +1474,38 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         />
       </div>
 
-      {/* 画布→树三选一对话框（07 §5：忽略非树边 / 保持画布 / 仅重排树形部分） */}
-      {dialogOpen && (
-        <div className="mm-dialog-mask">
-          <div className="mm-dialog" role="alertdialog" aria-label="非树连线处理">
-            <p className="mm-dialog-title">切回树状模式</p>
-            <p>存在非树连线（自由连线会形成环或多父），树状视图将忽略它们。如何处理？</p>
-            <div className="mm-dialog-actions">
-              <button
-                onClick={() => {
-                  ignoreFreeEdgesToTree()
-                  setDialogOpen(false)
-                }}
-              >
-                忽略非树边
-              </button>
-              <button onClick={() => setDialogOpen(false)}>保持画布</button>
-              <button
-                onClick={() => {
-                  forceTreeMode()
-                  setDialogOpen(false)
-                }}
-              >
-                仅重排树形部分
-              </button>
-            </div>
+      {/* 左侧结构/合并拖动连线覆盖层 */}
+      {structureDrag && (
+        <>
+          <svg className="mm-structure-overlay" aria-hidden="true">
+            <line
+              x1={structureDrag.startScreen.x}
+              y1={structureDrag.startScreen.y}
+              x2={structureDrag.curScreen.x}
+              y2={structureDrag.curScreen.y}
+              stroke={structureDrag.intent?.kind === 'merge' ? 'var(--clay)' : 'var(--accent)'}
+              strokeWidth={1.8}
+              strokeDasharray="5 4"
+            />
+            <circle
+              cx={structureDrag.curScreen.x}
+              cy={structureDrag.curScreen.y}
+              r={3.5}
+              fill={structureDrag.intent?.kind === 'merge' ? 'var(--clay)' : 'var(--accent)'}
+            />
+          </svg>
+          <div
+            className={`mm-structure-pill${structureDrag.intent ? ` ${structureDrag.intent.kind}` : ''}`}
+            style={{
+              left: structureDrag.curScreen.x + 14,
+              top: structureDrag.curScreen.y + 12,
+            }}
+          >
+            {structurePillText}
           </div>
-        </div>
+        </>
       )}
 
-      {/* 联动（v1.1 P1）：节点挂接详情弹层 + 挂接管理对话框 */}
       {linksPopover && content?.nodes[linksPopover.nodeId] && (
         <NodeLinksPopover
           mindmapId={mindmapId}
@@ -1188,7 +1530,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         />
       )}
 
-      {/* 右侧 300px 检视栏（App 渲染 <aside class="inspector">，此处 portal 填充内容） */}
       {inspectorSlot != null &&
         createPortal(
           <NodeInspector
@@ -1196,24 +1537,64 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
             mindmapName={mindmap?.name ?? ''}
             mindmapUpdatedAt={mindmap?.updatedAt ?? null}
             node={selectedNode}
+            isRoot={selectedNode?.parentId === null}
             selectedCount={selectedIds.length}
             linkCount={selectedLinkCount}
             linkVersion={linkVersion}
+            sessionId={sessionId}
             repoPath={repoPath}
             onLocate={() => {
               if (selectedNode) locateNode(selectedNode.id)
             }}
             onUnlink={() => (selectedNode ? unlinkSelectedNode(selectedNode.id) : Promise.resolve())}
             onUpdateStyles={(patch) => updateStyles(selectedIds, patch)}
+            onUpdateText={(text) => {
+              if (selectedNode) updateText(selectedNode.id, text)
+            }}
+            onUpdateNote={(note) => {
+              if (selectedNode) updateNote(selectedNode.id, note)
+            }}
+            onAddChild={() => {
+              if (selectedNode) addChild(selectedNode.id)
+            }}
+            onDeleteNode={() => {
+              if (selectedNode) deleteIdsWithUndo([selectedNode.id])
+            }}
+            onToggleEntryLink={(entryId, linked) =>
+              selectedNode ? handleToggleEntryLink(selectedNode.id, entryId, linked) : Promise.resolve()
+            }
+            onManageLinksDialog={() => {
+              if (selectedNode) openLinkDialog(selectedNode.id)
+            }}
             onOpenEntry={handleInspectorEntry}
+            totalNodes={nodeCount}
+            totalEntries={tapeEntryCount}
+            draftNodes={draftNodesList}
+            onSelectDraftNode={locateNode}
+            onConfirmAllDrafts={handleConfirmAllDrafts}
+            onAddRootNode={() => {
+              if (content) addChild(content.rootNodeId)
+            }}
+            onQuickRecord={onQuickRecord ? handleInspectorQuickRecord : undefined}
+            quickRecordDisabledReason={quickRecordDisabledReason}
+            quickRecordInputRef={quickRecordInputRef}
           />,
           inspectorSlot,
         )}
 
-      {/* 保留旧验收脚本读取的状态栏文本（视觉隐藏；原型画布列无状态栏，节点/条目统计在 60px 工作区头） */}
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          ariaLabel={contextMenu.label}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
+
       <div className="mm-statusbar">
         <span>{nodeCount} 节点</span>
-        <span>{mode === 'tree' ? '树状模式' : '画布模式'}</span>
+        <span>统一画布</span>
         <span>{Math.round(zoom * 100)}%</span>
       </div>
     </div>

@@ -35,6 +35,12 @@ public class NodeEntryController {
         return ApiResponse.ok(service.mindmapLinks(id));
     }
 
+    /** 导图节点挂接类型汇总（节点卡片微标）：{nodeId: [{type, count}, …]}。 */
+    @GetMapping("/mindmaps/{id}/link-summary")
+    public ApiResponse<Map<String, List<NodeEntryService.NodeTypeBadge>>> mindmapLinkSummary(@PathVariable Long id) {
+        return ApiResponse.ok(service.mindmapLinkSummary(id));
+    }
+
     /** 节点挂接的条目详情（详情弹层数据源）。 */
     @GetMapping("/mindmaps/{id}/nodes/{nodeId}/links")
     public ApiResponse<List<NodeEntryService.LinkedEntry>> nodeLinks(@PathVariable Long id,

@@ -2,7 +2,7 @@
 // 纯函数，无 React/React Flow 依赖，便于单测（08 §6「树布局算法」单测要求）。
 // 布局为右向树：根在左（x=0），子节点逐层向右；同层叶子按 DFS 序垂直均分。
 
-import type { MindmapContent } from './content'
+import { getOrderedChildren, type MindmapContent } from './content'
 
 export interface LayoutPoint {
   x: number
@@ -23,12 +23,9 @@ export function computeTreeLayout(content: MindmapContent, ignoreCollapsed = fal
   const { nodes, rootNodeId } = content
 
   const children = new Map<string, string[]>()
-  for (const n of Object.values(nodes)) {
-    if (n.parentId && nodes[n.parentId]) {
-      const arr = children.get(n.parentId) ?? []
-      arr.push(n.id)
-      children.set(n.parentId, arr)
-    }
+  for (const id of Object.keys(nodes)) {
+    const kids = getOrderedChildren(content, id).filter((cid) => Boolean(nodes[cid]))
+    if (kids.length > 0) children.set(id, kids)
   }
 
   // 从根可达的节点集合（忽略折叠）：用于区分「折叠隐藏」与「真孤立」（父链断裂/成环）。

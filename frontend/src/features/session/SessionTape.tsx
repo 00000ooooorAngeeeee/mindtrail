@@ -14,6 +14,9 @@ import './session-tape.css'
 /** 纸张带一次取回条目上限（原型一次展示全部；产品会话可长，取前 200 条足够覆盖近期记录）。 */
 export const TAPE_PAGE_SIZE = 200
 
+/** 纸带条目拖入导图节点的 HTML5 Drag MIME 类型。 */
+export const ENTRY_DRAG_MIME = 'application/x-trailmind-entry'
+
 export interface SessionTapeProps {
   /** 本次会话 id；null = 工作区还没有会话（空态）。 */
   sessionId: number | null
@@ -55,7 +58,27 @@ export function SessionTape({
   const [error, setError] = useState<string | null>(null)
   // 当前条目（点击条目/检视栏跳转指定）：左侧 2px accent 边线。
   const [currentEntryId, setCurrentEntryId] = useState<number | null>(null)
+  const [draggingId, setDraggingId] = useState<number | null>(null)
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('trailmind.tapeCollapsed') === '1'
+    } catch {
+      return false
+    }
+  })
   const listRef = useRef<HTMLDivElement | null>(null)
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem('trailmind.tapeCollapsed', next ? '1' : '0')
+      } catch {
+        /* ignore */
+      }
+      return next
+    })
+  }
   // 最新 sessionId（异步加载回来时校验：快速切会话/卸载时丢弃过期响应）。
   const sessionIdRef = useRef<number | null>(sessionId)
 
@@ -144,22 +167,60 @@ export function SessionTape({
         ? `#${sessionId} · …`
         : tapeHeadCode(sessionId, count)
 
-  return (
-    <div className="tape" aria-label="本次会话记录">
-      <button
-        type="button"
-        className="tape-head"
-        title={sessionId == null ? '尚无会话记录' : '打开会话视图'}
-        disabled={sessionId == null}
-        onClick={() => {
-          if (sessionId != null) onOpenSession?.(sessionId)
-        }}
-      >
-        <b>本次会话</b>
-        <span title={session?.title ?? undefined}>{headLabel}</span>
-      </button>
+  const latestEntry = entries.length > 0 ? entries[entries.length - 1] : null
 
-      <div className="tape-list" ref={listRef}>
+  return (
+    <div className={`tape${collapsed ? ' is-collapsed' : ''}`} aria-label="本次会话记录">
+      <div className="tape-head-wrap">
+        <button
+          type="button"
+          className="tape-head"
+          title={sessionId == null ? '尚无会话记录' : '打开会话视图'}
+          disabled={sessionId == null}
+          onClick={() => {
+            if (sessionId != null) onOpenSession?.(sessionId)
+          }}
+        >
+          <b>本次会话</b>
+          <span title={session?.title ?? undefined}>{headLabel}</span>
+        </button>
+        <button
+          type="button"
+          className="tape-toggle"
+          aria-label={collapsed ? '展开会话纸带' : '收起会话纸带'}
+          title={collapsed ? '展开会话纸带' : '收起会话纸带'}
+          onClick={toggleCollapsed}
+        >
+          {collapsed ? '▴' : '▾'}
+        </button>
+      </div>
+
+      {collapsed ? (
+        <div className="tape-collapsed-bar">
+          {latestEntry ? (
+            <button
+              type="button"
+              className="tape-latest-btn"
+              onClick={() => handleEntryClick(latestEntry)}
+              title="点击跳转到最新记录"
+            >
+              <i className="tape-dot" style={{ background: `var(--type-${latestEntry.type})` }} aria-hidden="true" />
+              <span className="tape-latest-type">{ENTRY_TYPE_LABELS[latestEntry.type]}</span>
+              <span className="tape-latest-text">{entrySummaryText(latestEntry.contentMd)}</span>
+            </button>
+          ) : sessionId == null ? (
+            <div className="tape-empty">
+              <span>尚无会话记录</span>
+              <button type="button" className="tape-start-btn" onClick={() => onStartSession?.()}>
+                开始会话
+              </button>
+            </div>
+          ) : (
+            <span className="tape-collapsed-hint">本次会话暂无记录</span>
+          )}
+        </div>
+      ) : (
+        <div className="tape-list" ref={listRef}>
         {sessionId == null ? (
           <div className="tape-empty">
             <span>尚无会话记录</span>
@@ -183,27 +244,38 @@ export function SessionTape({
           entries.map((entry) => {
             const isLinked = linkedEntryIds.has(entry.id)
             const isCurrent = currentEntryId === entry.id
+            const summary = entrySummaryText(entry.contentMd, 300)
             return (
               <button
                 key={entry.id}
                 type="button"
-                className={`tape-item${isLinked ? ' is-linked' : ''}${isCurrent ? ' is-current' : ''}`}
+                draggable
+                className={`tape-item${isLinked ? ' is-linked' : ''}${isCurrent ? ' is-current' : ''}${draggingId === entry.id ? ' is-dragging' : ''}`}
                 data-entry-id={entry.id}
                 data-type={entry.type}
-                title={`${ENTRY_TYPE_LABELS[entry.type]} · ${formatTime(entry.createdAt)}`}
+                title={`${ENTRY_TYPE_LABELS[entry.type]} · ${formatTime(entry.createdAt)}\n${summary}\n（拖到画布节点可挂接）`}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(ENTRY_DRAG_MIME, String(entry.id))
+                  e.dataTransfer.effectAllowed = 'link'
+                  setDraggingId(entry.id)
+                }}
+                onDragEnd={() => setDraggingId(null)}
                 onClick={() => handleEntryClick(entry)}
               >
-                <span className="tape-time">{formatTime(entry.createdAt)}</span>
-                <span className="tape-type">
-                  <i className="tape-dot" style={{ background: `var(--type-${entry.type})` }} />
-                  {ENTRY_TYPE_LABELS[entry.type]}
+                <span className="tape-meta">
+                  <span className="tape-type">
+                    <i className="tape-dot" style={{ background: `var(--type-${entry.type})` }} />
+                    {ENTRY_TYPE_LABELS[entry.type]}
+                  </span>
+                  <span className="tape-time">{formatTime(entry.createdAt)}</span>
                 </span>
                 <span className="tape-text">{entrySummaryText(entry.contentMd)}</span>
               </button>
             )
           })
         )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -2,8 +2,8 @@
    颜色全部走 index.css token；无动效（原型要求）。 */
 
 .tape {
-  height: 80px;
-  flex: 0 0 80px;
+  height: 86px;
+  flex: 0 0 86px;
   display: flex;
   align-items: stretch;
   min-width: 0;
@@ -11,20 +11,111 @@
   background: var(--surface-2);
 }
 
+.tape.is-collapsed {
+  height: 34px;
+  flex: 0 0 34px;
+}
+
+.tape-head-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-right: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+
 .tape-head {
-  width: 88px;
-  flex: 0 0 88px;
+  width: 96px;
+  flex: 0 0 96px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
-  padding: 0 12px;
+  gap: 2px;
+  padding: 0 22px 0 12px;
   border: 0;
-  border-right: 1px solid var(--line);
   border-radius: 0;
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+
+.tape.is-collapsed .tape-head {
+  width: auto;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 12px;
+}
+
+.tape-toggle {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tape.is-collapsed .tape-toggle {
+  position: static;
+  align-self: center;
+  margin-right: 6px;
+}
+
+.tape-toggle:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.tape-collapsed-bar {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+}
+
+.tape-latest-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tape-latest-btn:hover {
+  background: var(--hover-soft);
+  color: var(--ink);
+}
+
+.tape-latest-type {
+  font-size: 11px;
+  color: var(--ink-3);
+  flex: none;
+}
+
+.tape-latest-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tape-collapsed-hint {
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .tape-head:hover:not(:disabled) {
@@ -42,7 +133,7 @@
 }
 
 .tape-head span {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
@@ -59,16 +150,17 @@
 }
 
 .tape-item {
-  flex: 1 0 150px;
-  max-width: 185px;
+  flex: 0 0 216px;
+  max-width: 248px;
   min-width: 0;
-  padding: 11px 11px 8px;
+  padding: 9px 12px 10px;
   border: 0;
   border-right: 1px solid var(--line);
   border-radius: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  justify-content: flex-start;
+  gap: 5px;
   text-align: left;
   position: relative;
   background: transparent;
@@ -87,17 +179,32 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
+.tape-item.is-dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+
+.tape-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1;
+}
+
 .tape-time {
-  font: 10px/1 var(--mono);
+  font: 11px/1 var(--mono);
   color: var(--ink-3);
+  flex-shrink: 0;
 }
 
 .tape-type {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--ink-2);
+  white-space: nowrap;
 }
 
 .tape-dot {
@@ -109,9 +216,9 @@
 }
 
 .tape-text {
-  margin-top: 1px;
+  margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--ink-2);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -142,7 +249,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-control);
   background: var(--surface);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-2);
   cursor: pointer;
 }

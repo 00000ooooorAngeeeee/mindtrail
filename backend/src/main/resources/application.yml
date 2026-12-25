@@ -2,25 +2,29 @@ server:
   port: 17860
   address: 127.0.0.1   # 仅回环，安全边界 N6
 
+trailmind:
+  db:
+    # 单文件 SQLite 路径：优先 TRAILMIND_DB_PATH；默认 %APPDATA%/TrailMind/trailmind.db（非 Windows 回退 user.home）
+    path: ${TRAILMIND_DB_PATH:${APPDATA:${user.home}}/TrailMind/trailmind.db}
+
 spring:
   application:
     name: trailmind-backend
-  config:
-    # 打包态凭据回退（docs/11 §6）：db-credentials.properties 由构建期从仓库根 .env 生成（gitignore），
-    # 供 app-image 裸双击时无需环境变量即可连库；环境变量（壳注入）优先级更高（OS env 高于配置文件）。
-    import: optional:classpath:db-credentials.properties
   datasource:
-    # DB_HOST/DB_PORT 可由环境变量注入（自包含打包 Phase 0：壳注入 bundled MySQL 的 13306）；默认 127.0.0.1:3306 与原行为一致
-    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/trailmind?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
-    username: ${DB_USER:root}
-    password: ${DB_PASS:}
-    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:sqlite:${trailmind.db.path}
+    driver-class-name: org.sqlite.JDBC
+    username: ""
+    password: ""
+    hikari:
+      maximum-pool-size: 1
+      minimum-idle: 1
+      connection-test-query: SELECT 1
   sql:
     init:
-      mode: always               # 每次启动执行 schema.sql（CREATE TABLE IF NOT EXISTS 幂等）
-      schema-locations: classpath:db/schema.sql
-      encoding: UTF-8
+      # SQLite schema.sql 含 CREATE TRIGGER ... BEGIN ...; END;（内含分号），交由 SqliteSchemaInitializer 幂等执行
+      mode: never
 
 mybatis-plus:
+  type-handlers-package: com.trailmind.backend.config
   configuration:
     map-underscore-to-camel-case: true
