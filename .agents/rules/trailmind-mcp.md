@@ -3,7 +3,7 @@ trigger: always_on
 ---
 
 ## 思迹（TrailMind）自动记录纪律
-1. 新会话开始且项目已接入 `trailmind` MCP 时，先调用 `trailmind_get_context`（传当前仓库绝对路径 `E:/DeepseekHarnessWP/mindtrail`）了解导图骨架与历史坑点。
+1. 新会话开始且项目已接入 `trailmind` MCP 时，先调用 `trailmind_get_context`（传当前仓库绝对路径 `E:/AAAProject/mindtrail`）了解导图骨架与历史坑点。
 2. 不要每轮对话都记流水账！仅在 4 类转折点调用 `trailmind_log_milestone`：
    - 拍板取舍（`decision`）
    - 真踩坑与根因（`pitfall`）
