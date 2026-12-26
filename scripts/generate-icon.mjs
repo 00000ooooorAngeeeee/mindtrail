@@ -1,6 +1,6 @@
 // 生成方案 A 品牌图标：低饱和橄榄绿圆角底 + 居中 2×2 暖白圆角方格（对齐 topbar.css 的 .logo）。
 // 纯 Node 内建 zlib 实现（零第三方依赖），4×4 超采样解析圆角矩形 SDF，输出：
-//   - branding/icon.ico（16/24/32/48/64/128/256 七帧 PNG-in-ICO，任务栏/桌面/安装器全高清）
+//   - branding/icon.ico（16–128 帧为 32 位 BGRA DIB + AND 掩码，256 帧为 PNG，兼容 Windows 任务栏/Shell/NSIS）
 //   - branding/icon-256.png（256×256 预览图）
 // 用法：node scripts/generate-icon.mjs
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -55,7 +55,42 @@ function encodePng(width, height, rgba) {
   return Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))])
 }
 
-function buildIcoFromPngs(entries) {
+function encodeBmpForIco(size, rgba) {
+  const header = Buffer.alloc(40)
+  const xorSize = size * size * 4
+  const andRowBytes = Math.ceil(size / 32) * 4
+  const andSize = andRowBytes * size
+
+  // BITMAPINFOHEADER：ICO 内 biHeight = 2 * size（XOR 彩色位图 + AND 掩码）
+  header.writeUInt32LE(40, 0)
+  header.writeInt32LE(size, 4)
+  header.writeInt32LE(size * 2, 8)
+  header.writeUInt16LE(1, 12) // biPlanes
+  header.writeUInt16LE(32, 14) // biBitCount
+  header.writeUInt32LE(0, 16) // biCompression = BI_RGB
+  header.writeUInt32LE(xorSize + andSize, 20)
+
+  const xorData = Buffer.alloc(xorSize)
+  const andData = Buffer.alloc(andSize)
+  for (let y = 0; y < size; y++) {
+    const dstY = size - 1 - y // BMP 自底向上
+    for (let x = 0; x < size; x++) {
+      const s = (y * size + x) * 4
+      const d = (dstY * size + x) * 4
+      xorData[d] = rgba[s + 2] // B
+      xorData[d + 1] = rgba[s + 1] // G
+      xorData[d + 2] = rgba[s] // R
+      xorData[d + 3] = rgba[s + 3] // A
+      if (rgba[s + 3] === 0) {
+        const byteIdx = dstY * andRowBytes + (x >> 3)
+        andData[byteIdx] |= 0x80 >> (x & 7)
+      }
+    }
+  }
+  return Buffer.concat([header, xorData, andData])
+}
+
+function buildIcoFromEntries(entries) {
   const header = Buffer.alloc(6)
   header.writeUInt16LE(0, 0) // reserved
   header.writeUInt16LE(1, 2) // type = icon
@@ -63,7 +98,7 @@ function buildIcoFromPngs(entries) {
 
   const dir = Buffer.alloc(16 * entries.length)
   let offset = 6 + dir.length
-  entries.forEach(({ size, png }, idx) => {
+  entries.forEach(({ size, data }, idx) => {
     const o = idx * 16
     dir.writeUInt8(size >= 256 ? 0 : size, o)
     dir.writeUInt8(size >= 256 ? 0 : size, o + 1)
@@ -71,11 +106,11 @@ function buildIcoFromPngs(entries) {
     dir.writeUInt8(0, o + 3)
     dir.writeUInt16LE(1, o + 4) // color planes
     dir.writeUInt16LE(32, o + 6) // bpp
-    dir.writeUInt32LE(png.length, o + 8)
+    dir.writeUInt32LE(data.length, o + 8)
     dir.writeUInt32LE(offset, o + 12)
-    offset += png.length
+    offset += data.length
   })
-  return Buffer.concat([header, dir, ...entries.map((e) => e.png)])
+  return Buffer.concat([header, dir, ...entries.map((e) => e.data)])
 }
 
 // —— 矢量 SDF 渲染（归一化坐标 [0, 1]）——
@@ -145,7 +180,7 @@ function samplePixel(u, v, pxSize) {
   return [r, g, b, baseCov]
 }
 
-function renderIcon(size) {
+function renderIconRgba(size) {
   const rgba = Buffer.alloc(size * size * 4)
   const ss = 4 // 4×4 超采样
   const pxSize = 1 / size
@@ -177,15 +212,20 @@ function renderIcon(size) {
       }
     }
   }
-  return encodePng(size, size, rgba)
+  return rgba
 }
 
 mkdirSync(BRANDING, { recursive: true })
-const entries = SIZES.map((size) => ({ size, png: renderIcon(size) }))
+const rendered = SIZES.map((size) => ({ size, rgba: renderIconRgba(size) }))
+const entries = rendered.map(({ size, rgba }) => ({
+  size,
+  data: size >= 256 ? encodePng(size, size, rgba) : encodeBmpForIco(size, rgba),
+}))
+const png256 = entries[entries.length - 1].data
 const icoPath = path.join(BRANDING, 'icon.ico')
 const png256Path = path.join(BRANDING, 'icon-256.png')
-writeFileSync(icoPath, buildIcoFromPngs(entries))
-writeFileSync(png256Path, entries[entries.length - 1].png)
+writeFileSync(icoPath, buildIcoFromEntries(entries))
+writeFileSync(png256Path, png256)
 
-console.log(`[generate-icon] 已生成 ${path.relative(ROOT, icoPath)}（${SIZES.join('/')}，${entries.reduce((s, e) => s + e.png.length, 0)} bytes 载荷）`)
+console.log(`[generate-icon] 已生成 ${path.relative(ROOT, icoPath)}（${SIZES.join('/')}，16–128 DIB + 256 PNG，${entries.reduce((s, e) => s + e.data.length, 0)} bytes 载荷）`)
 console.log(`[generate-icon] 已生成 ${path.relative(ROOT, png256Path)}（预览图）`)

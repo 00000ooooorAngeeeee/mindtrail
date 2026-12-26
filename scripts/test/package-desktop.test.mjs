@@ -6,6 +6,7 @@ import path from 'node:path'
 import {
   SHELL_APP_NAME,
   resolveShellIcon,
+  resolveShellAppIconPng,
   resolveShellBuildDir,
   resolveShellExe,
   resolveBackendAppImage,
@@ -15,8 +16,9 @@ import {
   buildReleaseLayout,
 } from '../package-desktop.mjs'
 
-test('resolveShellIcon：branding→desktop/wails/build/windows/icon.ico 约定路径', () => {
+test('resolveShellIcon / resolveShellAppIconPng：branding→desktop/wails/build 约定路径', () => {
   assert.strictEqual(resolveShellIcon('D:\\t'), path.join('D:\\t', 'desktop', 'wails', 'build', 'windows', 'icon.ico'))
+  assert.strictEqual(resolveShellAppIconPng('D:\\t'), path.join('D:\\t', 'desktop', 'wails', 'build', 'appicon.png'))
 })
 
 test('resolveShellExe：wails build/bin/<app>.exe', () => {

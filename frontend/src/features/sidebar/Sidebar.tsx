@@ -1,6 +1,6 @@
 // 极简扁平侧栏（路线A：对齐 Antigravity 侧栏结构）：
-// 顶部图标行（Logo / 折叠 / ← / → / 搜索）→ 通栏「＋ 新建项目」圆角白按钮 → 2 个轻量导航项（时间线 / AI 接入）
-// → 中部扁平项目列表（已固定 / 最近，右键或悬停 ⋯ 管理）→ 底部固定「⚙ 设置」+ 主题切换。
+// 顶部图标行（折叠 / ← / → / 搜索）→ 通栏「＋ 新建项目」圆角白按钮 → 2 个轻量导航项（时间线 / AI 接入）
+// → 中部扁平项目列表（已固定 / 最近，右键或悬停 ⋯ 管理）→ 底部固定「⚙ 设置」。
 // 折叠态为 56px 图标轨，展开与折叠条件渲染避免隐藏重复 DOM。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Workspace } from '../../api/types'
@@ -44,7 +44,6 @@ export interface SidebarProps {
   onGoBack: () => void
   onGoForward: () => void
   onOpenSearch: () => void
-  onGoHome: () => void
   onOpenTimeline: () => void
   onOpenMcp: () => void
   onOpenSettings: () => void
@@ -324,20 +323,6 @@ export function Sidebar(props: SidebarProps) {
       ) : (
         <div className="side-full">
           <div className="side-top-bar">
-            <button
-              type="button"
-              className="side-logo-btn"
-              title="思迹 · 返回当前项目画布"
-              aria-label="思迹返回画布"
-              onClick={props.onGoHome}
-            >
-              <span className="logo side-logo" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-                <i />
-              </span>
-            </button>
             <div className="side-top-icons">
               <button
                 type="button"

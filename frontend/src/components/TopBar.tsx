@@ -1,5 +1,5 @@
-// 40px 应用顶栏（界面原型 02 §6）：品牌 + 居中标题 + 主题切换 + 窗口控制。
-// Wails frameless 壳内可拖拽（--wails-draggable）；浏览器 / 验收环境无 window.runtime 时窗口按钮渲染但 no-op。
+// 应用顶栏（仅 Wails 桌面壳态渲染）：品牌（思迹）+ 居中标题 + 窗口控制。
+// Wails frameless 壳内可拖拽（--wails-draggable）；品牌按钮点击返回当前项目画布。
 import { useEffect, useState } from 'react'
 import './topbar.css'
 
@@ -8,11 +8,11 @@ export interface TopBarProps {
   viewTitle: string
   /** 当前工作区名（标题右侧；无工作区为 null）。 */
   workspaceName: string | null
-  theme: 'light' | 'dark'
-  onToggleTheme: () => void
+  /** 点击左上角「思迹」返回当前项目主画布。 */
+  onGoHome: () => void
 }
 
-export function TopBar({ viewTitle, workspaceName, theme, onToggleTheme }: TopBarProps) {
+export function TopBar({ viewTitle, workspaceName, onGoHome }: TopBarProps) {
   const [maximised, setMaximised] = useState(false)
   const hasWindowRuntime = typeof window !== 'undefined' && Boolean(window.runtime?.WindowMinimise)
 
@@ -45,7 +45,13 @@ export function TopBar({ viewTitle, workspaceName, theme, onToggleTheme }: TopBa
 
   return (
     <header className="titlebar">
-      <div className="brand">
+      <button
+        type="button"
+        className="brand"
+        title="思迹 · 返回当前项目画布"
+        aria-label="思迹返回画布"
+        onClick={onGoHome}
+      >
         <span className="logo" aria-hidden="true">
           <i />
           <i />
@@ -53,15 +59,11 @@ export function TopBar({ viewTitle, workspaceName, theme, onToggleTheme }: TopBa
           <i />
         </span>
         <span className="brand-name">思迹</span>
-        <span className="brand-en">TrailMind</span>
-      </div>
+      </button>
       <div className="title-center" title={title}>
         {title}
       </div>
       <div className="tb-right">
-        <button className="theme-btn" type="button" onClick={onToggleTheme}>
-          {theme === 'dark' ? '浅色' : '深色'}
-        </button>
         {hasWindowRuntime && (
           <div className="win-controls" aria-label="窗口控制">
             <button

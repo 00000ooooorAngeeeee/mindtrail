@@ -46,6 +46,7 @@ func runWindow(app *App) error {
 		// 浅色纸面背景，避免 WebView 首帧前黑闪（与产品 --bg: #F1EFE9 一致）。
 		BackgroundColour: &options.RGBA{R: 241, G: 239, B: 233, A: 255},
 		OnStartup:        app.startup,
+		OnDomReady:       app.domReady,
 	})
 }
 

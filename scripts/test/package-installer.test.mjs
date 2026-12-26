@@ -103,8 +103,10 @@ test('buildNsiScript：有/无图标两种情况（安装包 + 卸载程序图�
   assert.ok(!/MUI_UNICON/.test(noIcon))
 })
 
-test('buildNsiScript：版本号进入产物与注册表', () => {
+test('buildNsiScript：版本号进入产物与注册表，并写入 DisplayIcon 与刷新图标缓存', () => {
   const nsi = buildNsiScript({ version: '9.9.9', releaseDir: RELEASE, outFile: 'D:\\o.exe', iconFile: '' })
   assert.match(nsi, /APP_VERSION "9\.9\.9"/)
   assert.match(nsi, /"DisplayVersion" "\$\{APP_VERSION\}"/)
+  assert.match(nsi, /"DisplayIcon" "\$INSTDIR\\\$\{SHELL_EXE\},0"/)
+  assert.match(nsi, /SHChangeNotify/)
 })

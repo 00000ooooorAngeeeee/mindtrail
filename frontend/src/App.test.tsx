@@ -251,7 +251,7 @@ describe('App 壳层（路线A精修版）', () => {
     await waitFor(() => expect(screen.getByText('在左侧新建一个项目开始，或从已有项目进入。')).toBeInTheDocument())
   })
 
-  it('Wails 桌面壳环境（存在 window.runtime.WindowMinimise）才渲染顶栏与窗口按钮', async () => {
+  it('Wails 桌面壳环境（存在 window.runtime.WindowMinimise）才渲染顶栏与窗口按钮，且精简重复 Logo/英文名/主题按钮', async () => {
     ;(window as unknown as { runtime: Record<string, unknown> }).runtime = {
       WindowMinimise: vi.fn(),
       WindowToggleMaximise: vi.fn(),
@@ -262,6 +262,9 @@ describe('App 壳层（路线A精修版）', () => {
     await waitFor(() => expect(container.querySelector('.titlebar')).toBeTruthy())
     expect(container.querySelector('.win-controls')).toBeTruthy()
     expect(screen.getByText('思迹')).toBeInTheDocument()
+    expect(container.querySelector('.brand-en')).toBeFalsy()
+    expect(container.querySelector('.theme-btn')).toBeFalsy()
+    expect(container.querySelector('.side-logo-btn')).toBeFalsy()
   })
 
   it('有工作区和导图时默认隐藏右侧检视栏，选中节点展开、点空白隐藏', async () => {
@@ -334,9 +337,16 @@ describe('App 壳层（路线A精修版）', () => {
   })
 
   it('点击左上角 Logo 从时间线返回当前项目主画布；在当前导图重复点击不卡加载中；设置弹窗不卸载画布', async () => {
-    render(<App />)
+    ;(window as unknown as { runtime: Record<string, unknown> }).runtime = {
+      WindowMinimise: vi.fn(),
+      WindowToggleMaximise: vi.fn(),
+      WindowIsMaximised: vi.fn().mockResolvedValue(false),
+      Quit: vi.fn(),
+    }
+    const { container } = render(<App />)
     await waitFor(() => expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #10'))
     await waitFor(() => expect(screen.getByText('6 个节点 · 5 条记录')).toBeInTheDocument())
+    expect(container.querySelector('.side-logo-btn')).toBeFalsy()
 
     // 已在当前导图时重复点击 Logo：统计信息不得变成「加载中…」
     fireEvent.click(screen.getByRole('button', { name: '思迹返回画布' }))
@@ -349,7 +359,7 @@ describe('App 壳层（路线A精修版）', () => {
     expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #10')
 
     // 关闭弹窗无缝回到画布
-    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    fireEvent.click(within(screen.getByTestId('settings-panel')).getByRole('button', { name: '关闭' }))
     await waitFor(() => expect(screen.queryByTestId('settings-panel')).not.toBeInTheDocument())
     expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #10')
 

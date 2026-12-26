@@ -20,6 +20,11 @@ export function resolveShellIcon(root) {
   return path.join(root, 'desktop', 'wails', 'build', 'windows', 'icon.ico')
 }
 
+// Wails 壳通用应用图标（同步覆盖内置默认 appicon.png，避免残留 Wails 默认图）。
+export function resolveShellAppIconPng(root) {
+  return path.join(root, 'desktop', 'wails', 'build', 'appicon.png')
+}
+
 export function resolveShellBuildDir(root) {
   return path.join(root, 'desktop', 'wails', 'build')
 }
@@ -75,6 +80,14 @@ function copyShellIcon() {
   mkdirSync(path.dirname(dst), { recursive: true })
   copyFileSync(src, dst)
   console.log(`[package-desktop] 图标已复制 ${path.relative(ROOT, src)} → ${path.relative(ROOT, dst)}`)
+
+  const pngSrc = path.join(ROOT, 'branding', 'icon-256.png')
+  const pngDst = resolveShellAppIconPng(ROOT)
+  if (existsSync(pngSrc)) {
+    mkdirSync(path.dirname(pngDst), { recursive: true })
+    copyFileSync(pngSrc, pngDst)
+    console.log(`[package-desktop] 图标已复制 ${path.relative(ROOT, pngSrc)} → ${path.relative(ROOT, pngDst)}`)
+  }
 }
 
 function assembleRelease() {

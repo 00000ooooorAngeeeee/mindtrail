@@ -17,7 +17,7 @@
   padding: 10px 10px 8px;
 }
 
-/* 顶部图标行：Logo + 折叠 / ← / → / 搜索 */
+/* 顶部图标行：折叠 / ← / → / 搜索 */
 .side-top-bar {
   flex: 0 0 auto;
   display: flex;
@@ -26,48 +26,11 @@
   padding: 2px 2px 10px;
 }
 
-.side-logo-btn {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-control);
-  flex-shrink: 0;
-}
-
-.side-logo-btn:hover {
-  background: var(--hover);
-}
-
-.side-logo {
-  width: 17px;
-  height: 17px;
-  border-radius: 4px;
-  background: var(--accent);
-  display: grid;
-  grid-template-columns: repeat(2, 3px);
-  grid-auto-rows: 3px;
-  gap: 2px;
-  place-content: center;
-  flex-shrink: 0;
-}
-
-.side-logo i {
-  display: block;
-  background: #ffffff;
-  border-radius: 1px;
-  opacity: 0.92;
-}
-
-:root[data-theme='dark'] .side-logo i {
-  background: #17181b;
-}
-
 .side-top-icons {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: 2px;
+  margin-left: 0;
 }
 
 .side-icon-btn {

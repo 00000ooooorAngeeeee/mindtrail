@@ -128,11 +128,13 @@ Section "Install" SecInstall
   WriteRegStr HKLM "Software\\\${APP_DIR}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${APP_DIR}" "DisplayName" "\${APP_NAME}"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${APP_DIR}" "DisplayVersion" "\${APP_VERSION}"
+  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${APP_DIR}" "DisplayIcon" "$INSTDIR\\\${SHELL_EXE},0"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${APP_DIR}" "Publisher" "TrailMind"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${APP_DIR}" "UninstallString" "$INSTDIR\\uninstall.exe"
   WriteRegDWORD HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${APP_DIR}" "NoModify" 1
   WriteRegDWORD HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${APP_DIR}" "NoRepair" 1
   WriteUninstaller "$INSTDIR\\uninstall.exe"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 SectionEnd
 
 Section "Uninstall"

@@ -238,20 +238,6 @@ export default function App() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
-  // 当前解析主题（侧栏主题图标与切换依据）
-  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() =>
-    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
-  )
-  useEffect(() => {
-    const el = document.documentElement
-    const obs = new MutationObserver(() => setResolvedTheme(el.dataset.theme === 'dark' ? 'dark' : 'light'))
-    obs.observe(el, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => obs.disconnect()
-  }, [])
-  const toggleTheme = useCallback(() => {
-    void useSettingsStore.getState().setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
-  }, [resolvedTheme])
-
   // 侧栏折叠持久化
   useEffect(() => {
     try {
@@ -751,7 +737,7 @@ export default function App() {
         e.preventDefault()
       }}
     >
-      <TopBar viewTitle={viewTitle} workspaceName={open?.name ?? null} theme={resolvedTheme} onToggleTheme={toggleTheme} />
+      <TopBar viewTitle={viewTitle} workspaceName={open?.name ?? null} onGoHome={handleGoHome} />
 
       {searchOpen && <SearchOverlay onClose={() => setSearchOpen(false)} onNavigate={handleSearchNavigate} />}
 
@@ -797,7 +783,6 @@ export default function App() {
             onGoBack={handleNavBack}
             onGoForward={handleNavForward}
             onOpenSearch={() => setSearchOpen(true)}
-            onGoHome={handleGoHome}
             onOpenTimeline={handleOpenTimeline}
             onOpenMcp={handleOpenMcp}
             onOpenSettings={handleOpenSettings}
