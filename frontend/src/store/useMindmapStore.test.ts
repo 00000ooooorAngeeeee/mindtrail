@@ -183,4 +183,24 @@ describe('useMindmapStore 方案A 节点摘句/标签/同级新建与自动编�
     expect(getMindmap).toHaveBeenCalledWith(7)
     expect(useMindmapStore.getState().content?.nodes.n2.text).toBe('远端新枝')
   })
+
+  it('refreshRemote 在 SQLite 同秒 updatedAt 但 contentJson 变化时仍刷新', async () => {
+    const base = defaultContent()
+    const remote = addChild(base, 'n1', '同秒新枝')
+    const sameTs = '2026-12-26T13:20:00'
+    vi.mocked(getMindmap).mockResolvedValue({
+      id: 7,
+      name: '主图',
+      contentJson: serializeContent(remote),
+      updatedAt: sameTs,
+    })
+    useMindmapStore.setState({
+      mindmap: { id: 7, name: '主图', contentJson: serializeContent(base), updatedAt: sameTs },
+      content: base,
+      dirty: false,
+      selectedIds: ['n1'],
+    })
+    await useMindmapStore.getState().refreshRemote(7)
+    expect(useMindmapStore.getState().content?.nodes.n2.text).toBe('同秒新枝')
+  })
 })

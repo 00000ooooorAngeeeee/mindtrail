@@ -442,23 +442,27 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
       }
     })
 
-    let visTimer: number | null = null
-    const onVisibility = () => {
-      if (document.visibilityState !== 'visible') return
-      if (visTimer != null) window.clearTimeout(visTimer)
-      visTimer = window.setTimeout(() => {
+    let syncTimer: number | null = null
+    const scheduleSync = () => {
+      if (syncTimer != null) window.clearTimeout(syncTimer)
+      syncTimer = window.setTimeout(() => {
         if (!dragging.current && !useMindmapStore.getState().dirty) {
           void refreshRemote(mindmapId)
           void refreshLinks()
         }
       }, 300)
     }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') scheduleSync()
+    }
     document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('focus', scheduleSync)
 
     return () => {
       unsubscribe()
       document.removeEventListener('visibilitychange', onVisibility)
-      if (visTimer != null) window.clearTimeout(visTimer)
+      window.removeEventListener('focus', scheduleSync)
+      if (syncTimer != null) window.clearTimeout(syncTimer)
     }
   }, [mindmapId, sessionId, refreshRemote, refreshLinks])
 

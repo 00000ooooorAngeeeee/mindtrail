@@ -317,7 +317,8 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
         const updated = await getMindmap(id)
         const latest = get()
         if (latest.dirty || latest.mindmap?.id !== id) return
-        if (updated.updatedAt && updated.updatedAt === latest.mindmap.updatedAt) return
+        // SQLite updated_at 仅精确到秒，同秒内长新枝/改摘句必须比对 contentJson 避免吞掉实时更新
+        if (updated.contentJson === latest.mindmap.contentJson && updated.updatedAt === latest.mindmap.updatedAt) return
         const nextContent = parseContent(updated.contentJson)
         set({
           mindmap: updated,

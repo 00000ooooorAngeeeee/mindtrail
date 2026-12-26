@@ -30,6 +30,8 @@ func newBackendProxy(baseURL string) http.Handler {
 	}
 
 	rp := httputil.NewSingleHostReverseProxy(target)
+	// 流式响应立即刷出（如 SSE），避免反代层额外缓冲
+	rp.FlushInterval = -1
 	inner := rp.Director
 	rp.Director = func(req *http.Request) {
 		inner(req)
