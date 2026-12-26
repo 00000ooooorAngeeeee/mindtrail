@@ -25,16 +25,17 @@ describe('sidebarState', () => {
   })
 
   it('formatRelativeAge 输出紧凑相对时间与非法兜底', () => {
-    const now = new Date('2026-12-25T20:00:00+08:00')
-    expect(formatRelativeAge(null, now)).toBe('')
-    expect(formatRelativeAge('not-a-date', now)).toBe('')
-    expect(formatRelativeAge('2026-12-25T20:05:00+08:00', now)).toBe('刚刚')
-    expect(formatRelativeAge('2026-12-25T19:59:30+08:00', now)).toBe('刚刚')
-    expect(formatRelativeAge('2026-12-25T19:42:00+08:00', now)).toBe('18m')
-    expect(formatRelativeAge('2026-12-25T10:00:00', now)).toBe('10h')
-    expect(formatRelativeAge('2026-12-24T19:00:00+08:00', now)).toBe('1d')
-    expect(formatRelativeAge('2026-12-15T20:00:00+08:00', now)).toBe('10d')
-    expect(formatRelativeAge('2025-11-01T12:00:00+08:00', now)).toBe('2025-11')
+    const localNow = new Date(2026, 11, 25, 20, 0, 0)
+    const tzNow = new Date('2026-12-25T20:00:00+08:00')
+    expect(formatRelativeAge(null, tzNow)).toBe('')
+    expect(formatRelativeAge('not-a-date', tzNow)).toBe('')
+    expect(formatRelativeAge('2026-12-25T20:05:00+08:00', tzNow)).toBe('刚刚')
+    expect(formatRelativeAge('2026-12-25T19:59:30+08:00', tzNow)).toBe('刚刚')
+    expect(formatRelativeAge('2026-12-25T19:42:00+08:00', tzNow)).toBe('18m')
+    expect(formatRelativeAge('2026-12-25T10:00:00', localNow)).toBe('10h')
+    expect(formatRelativeAge('2026-12-24T19:00:00+08:00', tzNow)).toBe('1d')
+    expect(formatRelativeAge('2026-12-15T20:00:00+08:00', tzNow)).toBe('10d')
+    expect(formatRelativeAge('2025-11-01T12:00:00+08:00', tzNow)).toBe('2025-11')
   })
 
   it('pinnedIds 读写去重与切换', () => {

@@ -17,10 +17,10 @@ jobs:
         shell: pwsh
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -29,20 +29,22 @@ jobs:
             mcp/package-lock.json
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: maven
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: desktop/wails/go.mod
           cache-dependency-path: desktop/wails/go.sum
 
       - name: Install Wails CLI and verify native tools
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.14.0
           $goBin = Join-Path (go env GOPATH) 'bin'
           Add-Content -Path $env:GITHUB_PATH -Value $goBin
@@ -58,6 +60,8 @@ jobs:
       - name: Verify tag matches package.json version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $tagName = $env:GITHUB_REF_NAME
           $expected = "v$pkgVersion"
@@ -68,29 +72,62 @@ jobs:
 
       - name: Install dependencies
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm --prefix frontend ci
           npm --prefix mcp ci
 
-      - name: Run tests
+      - name: Run frontend tests
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm --prefix frontend test
+
+      - name: Run Go shell tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           Push-Location desktop/wails
           try {
             go test ./...
           } finally {
             Pop-Location
           }
+
+      - name: Run script tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm run test:scripts
+
+      - name: Run MCP tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm run test:mcp
 
-      - name: Package desktop, portable zip, and installer
+      - name: Package desktop
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm run package
+
+      - name: Package portable zip
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm run package:portable
+
+      - name: Package NSIS installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           npm run package:installer
 
       - name: Generate SHA256SUMS.txt
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $artifacts = Get-ChildItem -Path release -File | Where-Object {
             $_.Name -like 'TrailMind-Setup-*.exe' -or $_.Name -like 'TrailMind-*-windows-x64-portable.zip'
           } | Sort-Object Name
@@ -106,6 +143,8 @@ jobs:
 
       - name: Run headless packaged E2E smoke test
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $e2eRoot = Join-Path $env:RUNNER_TEMP 'trailmind-e2e'
           $e2eAppData = Join-Path $e2eRoot 'appdata'
           $e2eLocalAppData = Join-Path $e2eRoot 'localappdata'
@@ -126,7 +165,7 @@ jobs:
           }
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: trailmind-windows
           path: |
@@ -137,7 +176,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |

@@ -6,8 +6,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 /** 解析后端时间字符串为 Date；空/非法返回 null。无时区后缀按本地时间（与既有 formatTime 一致）。 */
 export function parseBackendTime(value: string | null | undefined): Date | null {
   if (!value) return null
-  const normalized = /\d{2}:\d{2}:\d{2}$/.test(value) ? `${value}+08:00` : value
-  const d = new Date(normalized)
+  const d = new Date(value)
   return Number.isNaN(d.getTime()) ? null : d
 }
 
