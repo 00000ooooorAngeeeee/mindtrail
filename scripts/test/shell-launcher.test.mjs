@@ -24,9 +24,9 @@ import {
 const ROOT = 'D:\\t'
 
 test('壳 exe 名与 release/build 路径', () => {
-  assert.strictEqual(SHELL_EXE_NAME, 'trailmind-shell.exe')
-  assert.strictEqual(resolveReleaseShellPath(ROOT), path.join(ROOT, 'release', 'trailmind-shell.exe'))
-  assert.strictEqual(resolveBuildOutputPath(ROOT), path.join(ROOT, 'desktop', 'wails', 'build', 'bin', 'trailmind-shell.exe'))
+  assert.strictEqual(SHELL_EXE_NAME, 'TrailMind.exe')
+  assert.strictEqual(resolveReleaseShellPath(ROOT), path.join(ROOT, 'release', 'TrailMind.exe'))
+  assert.strictEqual(resolveBuildOutputPath(ROOT), path.join(ROOT, 'desktop', 'wails', 'build', 'bin', 'TrailMind.exe'))
 })
 
 test('resolveShellExe：优先 release 组装产物', () => {

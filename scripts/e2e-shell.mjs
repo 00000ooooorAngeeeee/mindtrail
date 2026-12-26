@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RELEASE = process.env.E2E_RELEASE_DIR || path.join(ROOT, 'release')
-const SHELL = path.join(RELEASE, 'trailmind-shell.exe')
+const SHELL = path.join(RELEASE, 'TrailMind.exe')
 const APPDATA_ROOT = process.env.E2E_APPDATA_ROOT || path.join(os.tmpdir(), 'trailmind-shell-appdata')
 const DB_FILE = path.join(APPDATA_ROOT, 'TrailMind', 'trailmind.db')
 const LOG_DIR = process.env.E2E_LOG_DIR || path.join(os.tmpdir(), 'trailmind-shell-logs')

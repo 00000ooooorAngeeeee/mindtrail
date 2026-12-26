@@ -13,7 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // —— 常量与纯函数（单测覆盖）——
 
 // Wails 壳应用名，决定壳 exe 名。
-export const SHELL_APP_NAME = 'trailmind-shell'
+export const SHELL_APP_NAME = 'TrailMind'
 
 // Wails 壳图标位置（打包前从 branding/icon.ico 复制到此，wails build 读取它）。
 export function resolveShellIcon(root) {
@@ -32,16 +32,29 @@ export function resolveBackendAppImage(root) {
   return path.join(root, 'backend', 'target', 'trailmind-backend')
 }
 
+export function resolveMcpDir(root) {
+  return path.join(root, 'mcp')
+}
+
+export function shouldCopyMcpEntry(src) {
+  const norm = src.replace(/\\/g, '/')
+  if (/\/mcp\/test(\/|$)/.test(norm)) return false
+  if (norm.endsWith('.log') || norm.endsWith('.tmp')) return false
+  return true
+}
+
 export function resolveReleaseDir(root) {
   return path.join(root, 'release')
 }
 
-// release 组装清单（相对 release 根）：壳 exe + 后端 app-image（单文件 SQLite 运行期落 %APPDATA%\TrailMind\trailmind.db）。
-export function buildReleaseLayout({ shellExe, backendAppImage }) {
-  return [
+// release 组装清单（相对 release 根）：壳 exe + 后端 app-image + mcp 服务（单文件 SQLite 运行期落 %APPDATA%\TrailMind\trailmind.db）。
+export function buildReleaseLayout({ shellExe, backendAppImage, mcpDir }) {
+  const items = [
     { from: shellExe, to: `${SHELL_APP_NAME}.exe`, isDir: false },
     { from: backendAppImage, to: 'trailmind-backend', isDir: true },
   ]
+  if (mcpDir) items.push({ from: mcpDir, to: 'mcp', isDir: true, filter: shouldCopyMcpEntry })
+  return items
 }
 
 // —— 编排 ——
@@ -67,6 +80,13 @@ function copyShellIcon() {
 function assembleRelease() {
   const shellExe = resolveShellExe(resolveShellBuildDir(ROOT))
   const backendAppImage = resolveBackendAppImage(ROOT)
+  const mcpDir = resolveMcpDir(ROOT)
+  const mcpNodeModules = path.join(mcpDir, 'node_modules')
+  if (!existsSync(mcpNodeModules)) {
+    console.error(`[package-desktop] 缺少 MCP 依赖：${mcpNodeModules}`)
+    console.error('[package-desktop] 请先执行 npm --prefix mcp install')
+    process.exit(1)
+  }
   const releaseDir = resolveReleaseDir(ROOT)
   if (existsSync(releaseDir)) {
     try {
@@ -78,13 +98,13 @@ function assembleRelease() {
     }
   }
   mkdirSync(releaseDir, { recursive: true })
-  for (const { from, to, isDir } of buildReleaseLayout({ shellExe, backendAppImage })) {
+  for (const { from, to, isDir, filter } of buildReleaseLayout({ shellExe, backendAppImage, mcpDir })) {
     if (!existsSync(from)) {
       console.error(`[package-desktop] 组装失败：缺少 ${from}（前序步骤未产出）`)
       process.exit(1)
     }
     const dest = path.join(releaseDir, to)
-    if (isDir) cpSync(from, dest, { recursive: true })
+    if (isDir) cpSync(from, dest, { recursive: true, ...(filter ? { filter } : {}) })
     else copyFileSync(from, dest)
     console.log(`[package-desktop] 组装 ${to}`)
   }

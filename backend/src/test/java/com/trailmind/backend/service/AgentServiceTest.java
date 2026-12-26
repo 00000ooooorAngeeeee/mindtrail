@@ -10,10 +10,14 @@ import com.trailmind.backend.git.GitHeadReader;
 import com.trailmind.backend.repository.WorkspaceMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -126,5 +130,15 @@ class AgentServiceTest {
         assertEquals("artifact", AgentService.mapKindToType("progress"));
         assertEquals("next", AgentService.mapKindToType("todo"));
         assertThrows(BadRequestException.class, () -> AgentService.mapKindToType("invalid_kind"));
+    }
+
+    @Test
+    void resolveMcpScriptPath_prefers_app_dir_when_present(@TempDir Path tempDir) throws IOException {
+        Path mcpScript = tempDir.resolve("mcp").resolve("index.mjs");
+        Files.createDirectories(mcpScript.getParent());
+        Files.writeString(mcpScript, "// stub");
+
+        String got = AgentService.resolveMcpScriptPath(tempDir.toString());
+        assertEquals(mcpScript.toAbsolutePath().normalize().toString().replace('\\', '/'), got);
     }
 }

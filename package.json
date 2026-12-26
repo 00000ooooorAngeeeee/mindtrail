@@ -1,6 +1,6 @@
 {
   "name": "trailmind",
-  "version": "0.0.1",
+  "version": "0.9.0",
   "private": true,
   "description": "思迹 TrailMind — 双模式思维导图 + Git 绑定的 vibecoding 过程记录",
   "scripts": {
@@ -11,6 +11,7 @@
     "build": "node scripts/build.mjs",
     "package": "node scripts/package-desktop.mjs",
     "package:backend": "node scripts/package-backend.mjs",
+    "package:portable": "node scripts/package-portable.mjs",
     "package:installer": "node scripts/package-installer.mjs",
     "test:scripts": "node --test scripts/test/*.test.mjs",
     "test:mcp": "node --test mcp/test/*.test.mjs",

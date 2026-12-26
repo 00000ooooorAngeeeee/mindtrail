@@ -11,6 +11,7 @@ import (
 type stubEnv struct {
 	calls     []string
 	lastEnv   []string
+	lastArgs  []string
 	backendUp bool
 	files     map[string]string
 	procNames map[int]string
@@ -51,6 +52,7 @@ func (s *stubEnv) deps() Deps {
 		},
 		Start: func(name string, env []string, args ...string) (int, error) {
 			s.lastEnv = env
+			s.lastArgs = args
 			s.calls = append(s.calls, "start:"+filepath.Base(name))
 			s.backendUp = true
 			return 4242, nil
@@ -88,13 +90,34 @@ func TestResolvePaths(t *testing.T) {
 	if got := ResolveRunStatePath("C:\\appdata"); got != filepath.Join("C:\\appdata", "TrailMind", "run.json") {
 		t.Fatalf("ResolveRunStatePath = %q", got)
 	}
+	if got := ResolveTmpDir("C:\\appdata"); got != filepath.Join("C:\\appdata", "TrailMind", "tmp") {
+		t.Fatalf("ResolveTmpDir = %q", got)
+	}
+	if got := ResolveBackendLogPath("C:\\appdata"); got != filepath.Join("C:\\appdata", "TrailMind", "backend.log") {
+		t.Fatalf("ResolveBackendLogPath = %q", got)
+	}
+}
+
+func TestMergeEnvCaseInsensitive(t *testing.T) {
+	got := MergeEnv([]string{"PATH=C:\\bin", "Temp=E:\\old", "KEEP=1"}, []string{"TEMP=C:\\new", "TRAILMIND_APP_DIR=D:\\app"})
+	want := []string{"PATH=C:\\bin", "TEMP=C:\\new", "KEEP=1", "TRAILMIND_APP_DIR=D:\\app"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("MergeEnv = %v, want %v", got, want)
+	}
 }
 
 func TestBuildBackendEnv(t *testing.T) {
-	env := BuildBackendEnv("C:\\appdata")
-	want := "TRAILMIND_DB_PATH=" + filepath.Join("C:\\appdata", "TrailMind", "trailmind.db")
-	if len(env) != 1 || env[0] != want {
-		t.Fatalf("BuildBackendEnv = %v, want [%q]", env, want)
+	env := BuildBackendEnv("C:\\appdata", "D:\\app")
+	wantDB := "TRAILMIND_DB_PATH=" + filepath.Join("C:\\appdata", "TrailMind", "trailmind.db")
+	wantTmp := filepath.Join("C:\\appdata", "TrailMind", "tmp")
+	want := []string{wantDB, "TEMP=" + wantTmp, "TMP=" + wantTmp, "TRAILMIND_APP_DIR=D:\\app"}
+	if strings.Join(env, "|") != strings.Join(want, "|") {
+		t.Fatalf("BuildBackendEnv = %v, want %v", env, want)
+	}
+	envNoDir := BuildBackendEnv("C:\\appdata", "")
+	wantNoDir := []string{wantDB, "TEMP=" + wantTmp, "TMP=" + wantTmp}
+	if strings.Join(envNoDir, "|") != strings.Join(wantNoDir, "|") {
+		t.Fatalf("BuildBackendEnv(empty appDir) = %v, want %v", envNoDir, wantNoDir)
 	}
 }
 
@@ -116,8 +139,15 @@ func TestStartBackend(t *testing.T) {
 	if !strings.Contains(strings.Join(st.calls, " "), "start:trailmind-backend.exe") {
 		t.Fatalf("缺 backend 启动：%q", st.calls)
 	}
-	if len(st.lastEnv) != 1 || !strings.HasPrefix(st.lastEnv[0], "TRAILMIND_DB_PATH=") {
-		t.Fatalf("未注入 SQLite 路径环境变量：%v", st.lastEnv)
+	if envValue(st.lastEnv, "TRAILMIND_DB_PATH") == "" || envValue(st.lastEnv, "TEMP") == "" || envValue(st.lastEnv, "TMP") == "" || envValue(st.lastEnv, "TRAILMIND_APP_DIR") != "D:\\app" {
+		t.Fatalf("未注入 SQLite/TEMP/TMP/AppDir 环境变量：%v", st.lastEnv)
+	}
+	if !strings.Contains(strings.Join(st.calls, " "), "mkdir:tmp") || !strings.Contains(strings.Join(st.calls, " "), "mkdir:tomcat") {
+		t.Fatalf("启动前未创建私有 tmp/tomcat 目录：%q", st.calls)
+	}
+	wantTomcatArg := "--server.tomcat.basedir=" + filepath.Join("C:\\appdata", "TrailMind", "tmp", "tomcat")
+	if len(st.lastArgs) != 1 || st.lastArgs[0] != wantTomcatArg {
+		t.Fatalf("未传入 tomcat basedir 参数：%v, want [%q]", st.lastArgs, wantTomcatArg)
 	}
 }
 

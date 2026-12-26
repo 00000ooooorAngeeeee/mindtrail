@@ -13,7 +13,7 @@
 
     <groupId>com.trailmind</groupId>
     <artifactId>trailmind-backend</artifactId>
-    <version>0.0.1</version>
+    <version>0.9.0</version>
     <name>trailmind-backend</name>
     <description>思迹 TrailMind 后端服务</description>
 

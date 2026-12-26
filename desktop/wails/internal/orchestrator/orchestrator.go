@@ -8,7 +8,6 @@ package orchestrator
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -29,6 +28,10 @@ const (
 	AppDirName = "TrailMind"
 	// DbFileName 单文件 SQLite 数据库文件名（%APPDATA%\TrailMind\trailmind.db）。
 	DbFileName = "trailmind.db"
+	// TmpDirName 后端私有临时目录名（%APPDATA%\TrailMind\tmp，隔离系统 %TEMP% 权限异常）。
+	TmpDirName = "tmp"
+	// BackendLogName 后端启动日志文件（%APPDATA%\TrailMind\backend.log，便于诊断冷启失败）。
+	BackendLogName = "backend.log"
 	// BackendDirName 后端 app-image 在发布产物中的目录名。
 	BackendDirName = "trailmind-backend"
 	// BackendExeName 后端可执行文件名。
@@ -42,6 +45,16 @@ const (
 // ResolveDbPath SQLite 数据库文件路径 %APPDATA%\TrailMind\trailmind.db。
 func ResolveDbPath(appDataRoot string) string {
 	return filepath.Join(appDataRoot, AppDirName, DbFileName)
+}
+
+// ResolveTmpDir 后端私有临时目录 %APPDATA%\TrailMind\tmp。
+func ResolveTmpDir(appDataRoot string) string {
+	return filepath.Join(appDataRoot, AppDirName, TmpDirName)
+}
+
+// ResolveBackendLogPath 后端启动日志路径 %APPDATA%\TrailMind\backend.log。
+func ResolveBackendLogPath(appDataRoot string) string {
+	return filepath.Join(appDataRoot, AppDirName, BackendLogName)
 }
 
 // ResolveBackendExe 后端 app-image 可执行文件 %APPDIR%\trailmind-backend\trailmind-backend.exe。
@@ -133,11 +146,55 @@ func (s *Shell) clearRunState(appDataRoot string) {
 
 // —— 纯函数：环境与决策 ——
 
-// BuildBackendEnv 注入单文件 SQLite 路径环境变量（后端自动创建父目录与幂等建表）。
-func BuildBackendEnv(appDataRoot string) []string {
-	return []string{
-		"TRAILMIND_DB_PATH=" + ResolveDbPath(appDataRoot),
+// MergeEnv 合并环境变量：按键名大小写不敏感覆盖同名项，避免 Windows 上出现重复 TEMP/TMP 键。
+func MergeEnv(base, overrides []string) []string {
+	out := make([]string, 0, len(base)+len(overrides))
+	idx := make(map[string]int, len(base)+len(overrides))
+	put := func(kv string) {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			return
+		}
+		lk := strings.ToLower(k)
+		if i, exists := idx[lk]; exists {
+			out[i] = kv
+			return
+		}
+		idx[lk] = len(out)
+		out = append(out, kv)
 	}
+	for _, kv := range base {
+		put(kv)
+	}
+	for _, kv := range overrides {
+		put(kv)
+	}
+	return out
+}
+
+// BuildBackendEnv 注入单文件 SQLite 路径、私有临时目录与应用安装根目录环境变量。
+func BuildBackendEnv(appDataRoot, appDir string) []string {
+	tmpDir := ResolveTmpDir(appDataRoot)
+	env := []string{
+		"TRAILMIND_DB_PATH=" + ResolveDbPath(appDataRoot),
+		"TEMP=" + tmpDir,
+		"TMP=" + tmpDir,
+	}
+	if strings.TrimSpace(appDir) != "" {
+		env = append(env, "TRAILMIND_APP_DIR="+appDir)
+	}
+	return env
+}
+
+func envValue(env []string, key string) string {
+	want := strings.ToLower(key)
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok && strings.ToLower(k) == want {
+			return v
+		}
+	}
+	return ""
 }
 
 // PortDecision 端口占用决策结果。
@@ -196,12 +253,41 @@ func DefaultDeps() Deps {
 		},
 		Start: func(name string, env []string, args ...string) (int, error) {
 			cmd := exec.Command(name, args...)
-			cmd.Env = append(os.Environ(), env...)
+			cmd.Dir = filepath.Dir(name)
+			cmd.Env = MergeEnv(os.Environ(), env)
 			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-			// GUI 父进程的 std 句柄为 NULL，jpackage 启动器继承后 JVM 初始化会失败；显式丢弃给出有效句柄。
-			cmd.Stdout = io.Discard
-			cmd.Stderr = io.Discard
-			if err := cmd.Start(); err != nil {
+
+			// GUI 父进程（-H windowsgui）的 std 句柄为 NULL，jpackage 启动器继承管道/NULL 易引发 JVM 启动异常。
+			// 改用真实 OS 文件句柄：stdin 指向 NUL，stdout/stderr 写入 %APPDATA%\TrailMind\backend.log 便于诊断。
+			var toClose []*os.File
+			if nul, err := os.Open(os.DevNull); err == nil {
+				cmd.Stdin = nul
+				toClose = append(toClose, nul)
+			}
+			var logFile *os.File
+			if dbPath := envValue(env, "TRAILMIND_DB_PATH"); dbPath != "" {
+				logPath := filepath.Join(filepath.Dir(dbPath), BackendLogName)
+				_ = os.MkdirAll(filepath.Dir(logPath), 0755)
+				if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644); err == nil {
+					logFile = f
+				}
+			}
+			if logFile == nil {
+				if f, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0); err == nil {
+					logFile = f
+				}
+			}
+			if logFile != nil {
+				cmd.Stdout = logFile
+				cmd.Stderr = logFile
+				toClose = append(toClose, logFile)
+			}
+
+			err := cmd.Start()
+			for _, f := range toClose {
+				_ = f.Close()
+			}
+			if err != nil {
 				return 0, err
 			}
 			return cmd.Process.Pid, nil
@@ -280,13 +366,17 @@ func (s *Shell) waitFor(check func() bool, timeout, interval time.Duration) bool
 	return false
 }
 
-// StartBackend 拉起 trailmind-backend.exe（注入 TRAILMIND_DB_PATH）→ 健康等待（≤60s）。
+// StartBackend 拉起 trailmind-backend.exe（注入 SQLite/私有 tmp/appDir）→ 健康等待（≤60s）。
 func (s *Shell) StartBackend(appDataRoot, appDir string) (int, error) {
 	exe := ResolveBackendExe(appDir)
 	if dec := DecidePort(s.d.TcpProbe(DefaultBackendPort), DefaultBackendPort); dec.Action == "error" {
 		return 0, fmt.Errorf("%s", dec.Reason)
 	}
-	pid, err := s.d.Start(exe, BuildBackendEnv(appDataRoot))
+	tmpDir := ResolveTmpDir(appDataRoot)
+	_ = s.d.MkdirAll(tmpDir)
+	tomcatDir := filepath.Join(tmpDir, "tomcat")
+	_ = s.d.MkdirAll(tomcatDir)
+	pid, err := s.d.Start(exe, BuildBackendEnv(appDataRoot, appDir), "--server.tomcat.basedir="+tomcatDir)
 	if err != nil {
 		return 0, err
 	}

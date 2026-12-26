@@ -7,7 +7,7 @@
 //   4) jlink 生成最小 JRE（backend/target/jre，--strip-debug --no-header-files --no-man-pages）；
 //   5) jpackage --type app-image 产出 app-image（bundled JRE + 图标 branding/icon.ico）。
 // 图标约定：改 branding/icon.ico 后重跑本脚本即替换 exe 图标；图标缺失时自动生成占位（buildPlaceholderIco）。
-// 前置：backend/target/trailmind-backend-0.0.1.jar 已由 `npm run build`（mvn package）产出；本机装 JDK 21+（jdeps/jlink/jpackage；17 打不出可运行 runtime）。
+// 前置：backend/target/trailmind-backend-<版本>.jar 已由 `npm run build`（mvn package）产出；本机装 JDK 21+（jdeps/jlink/jpackage；17 打不出可运行 runtime）。
 // 用法：node scripts/package-backend.mjs
 import { spawnSync } from 'node:child_process'
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
@@ -17,14 +17,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BACKEND = path.join(ROOT, 'backend')
 const TARGET = path.join(BACKEND, 'target')
-const JAR = path.join(TARGET, 'trailmind-backend-0.0.1.jar')
+// 从根 package.json 解析当前版本对应的后端 fat jar 名，避免每次升版漏改硬编码。
+export function resolveBackendJarName(root) {
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+  return `trailmind-backend-${pkg.version || '0.0.0'}.jar`
+}
+
+const APP_NAME = 'trailmind-backend'
+const MAIN_JAR = resolveBackendJarName(ROOT)
+const JAR = path.join(TARGET, MAIN_JAR)
 const JRE = path.join(TARGET, 'jre')
 const JPACKAGE_INPUT = path.join(TARGET, 'jpackage-input')
 const APP_IMAGE = path.join(TARGET, 'trailmind-backend')
 const ICON = path.join(ROOT, 'branding', 'icon.ico')
 
-const APP_NAME = 'trailmind-backend'
-const MAIN_JAR = 'trailmind-backend-0.0.1.jar'
 const JAVA_VERSION = '21'
 
 // jdeps 静态分析可能遗漏的「反射/SPI 动态加载」模块（Spring Boot + sqlite-jdbc + JGit + Java2D PNG）。

@@ -254,16 +254,34 @@ public class AgentService {
 
     /** 本机 MCP 一键接入信息（供设置页生成 Antigravity / DeepSeek Harness / Workbuddy 配置）。 */
     public AgentSetupInfo getSetupInfo() {
-        Path direct = Path.of("mcp", "index.mjs");
-        Path parent = Path.of("..", "mcp", "index.mjs");
-        Path resolved = Files.exists(direct) ? direct : (Files.exists(parent) ? parent : direct);
-        String scriptPath = resolved.toAbsolutePath().normalize().toString().replace('\\', '/');
+        String scriptPath = resolveMcpScriptPath(System.getenv("TRAILMIND_APP_DIR"));
         return new AgentSetupInfo(
                 "trailmind",
                 "node",
                 scriptPath,
                 "http://127.0.0.1:17860/api/v1",
                 DEFAULT_RULE_TEMPLATE);
+    }
+
+    static String resolveMcpScriptPath(String appDir) {
+        Path appCandidate = (appDir != null && !appDir.isBlank())
+                ? Path.of(appDir.trim(), "mcp", "index.mjs")
+                : null;
+        Path direct = Path.of("mcp", "index.mjs");
+        Path parent = Path.of("..", "mcp", "index.mjs");
+        Path resolved;
+        if (appCandidate != null && Files.exists(appCandidate)) {
+            resolved = appCandidate;
+        } else if (Files.exists(direct)) {
+            resolved = direct;
+        } else if (Files.exists(parent)) {
+            resolved = parent;
+        } else if (appCandidate != null) {
+            resolved = appCandidate;
+        } else {
+            resolved = direct;
+        }
+        return resolved.toAbsolutePath().normalize().toString().replace('\\', '/');
     }
 
     private Mindmap resolveMindmap(Long workspaceId, Long mindmapId, boolean required) {

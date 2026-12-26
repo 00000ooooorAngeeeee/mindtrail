@@ -1,12 +1,18 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "trailmind-shell",
-  "outputfilename": "trailmind-shell",
+  "name": "TrailMind",
+  "outputfilename": "TrailMind",
   "frontend:install": "",
   "frontend:build": "",
   "frontend:dev:watcher": "",
   "frontend:dev:serverUrl": "auto",
   "author": {
     "name": "TrailMind"
+  },
+  "info": {
+    "companyName": "TrailMind",
+    "productName": "思迹 TrailMind",
+    "productVersion": "0.9.0",
+    "comments": "把思考画成图，让AI替你记脚印"
   }
 }

@@ -25,11 +25,12 @@ export const APP_DISPLAY_NAME = '思迹 TrailMind'
 /** 安装目录名（%ProgramFiles% 下）。 */
 export const APP_DIR_NAME = 'TrailMind'
 /** 壳 exe 名（与 wails.json 的 outputfilename 一致）。 */
-export const SHELL_EXE_NAME = 'trailmind-shell.exe'
-/** release 产物内必须存在的条目（壳 exe + 后端 app-image；C 档位内嵌 SQLite，无便携 MySQL）。 */
+export const SHELL_EXE_NAME = 'TrailMind.exe'
+/** release 产物内必须存在的条目（壳 exe + 后端 app-image + mcp；C 档位内嵌 SQLite，无便携 MySQL）。 */
 export const REQUIRED_RELEASE_ENTRIES = [
   SHELL_EXE_NAME,
   path.join('trailmind-backend', 'trailmind-backend.exe'),
+  path.join('mcp', 'index.mjs'),
 ]
 
 /** 生成产物名：TrailMind-Setup-<version>.exe（与旧 electron-builder 命名一致）。 */
@@ -75,8 +76,8 @@ export function buildNsiScript({ appName = APP_DISPLAY_NAME, appDirName = APP_DI
   // 约定式换图标（S4）：安装包与卸载程序图标同源 branding/icon.ico；
   // 壳 exe 与后端 exe 的图标由 wails build / jpackage 各自内嵌（同一源文件）。
   const iconLine = iconFile
-    ? `  !insertmacro MUI_ICON "${toNsisPath(iconFile)}"
-  !insertmacro MUI_UNICON "${toNsisPath(iconFile)}"
+    ? `!define MUI_ICON "${toNsisPath(iconFile)}"
+!define MUI_UNICON "${toNsisPath(iconFile)}"
 `
     : ''
   return `; 由 scripts/package-installer.mjs 生成——请勿手改（改动请改生成器）
@@ -115,8 +116,8 @@ ${iconLine}!insertmacro MUI_PAGE_WELCOME
 
 Section "Install" SecInstall
   SetOutPath "$INSTDIR"
-  ; 递归安装整份自包含产物：壳 exe + trailmind-backend\\（bundled JRE 后端 + 内嵌 SQLite）
-  File /r "${src}\\*.*"
+  ; 递归安装整份自包含产物：壳 exe + trailmind-backend\\（bundled JRE 后端 + 内嵌 SQLite）+ mcp\\（排除中间脚本与已生成包）
+  File /r /x "*.nsi" /x "*.zip" /x "TrailMind-Setup-*.exe" "${src}\\*.*"
 
   ; 开始菜单与桌面快捷方式（指向壳 exe）
   CreateDirectory "$SMPROGRAMS\\\${APP_NAME}"
@@ -141,7 +142,7 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\\\${APP_NAME}"
   DeleteRegKey HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\${APP_DIR}"
   DeleteRegKey HKLM "Software\\\${APP_DIR}"
-  MessageBox MB_OK|MB_ICONINFORMATION "\${APP_NAME} 已卸载。$\r$\n用户数据保留在 %APPDATA%\\TrailMind（如需彻底清除请手动删除该目录）。"
+  MessageBox MB_OK|MB_ICONINFORMATION "\${APP_NAME} 已卸载。$\\r$\\n用户数据保留在 %APPDATA%\\TrailMind（如需彻底清除请手动删除该目录）。"
   RMDir /r "$INSTDIR"
 SectionEnd
 `
@@ -191,7 +192,8 @@ function main() {
 
   const nsiPath = resolveNsiPath(ROOT)
   mkdirSync(path.dirname(nsiPath), { recursive: true })
-  writeFileSync(nsiPath, buildNsiScript({ version, releaseDir, outFile, iconFile }))
+  // Windows 下 makensis 读取含中文的 Unicode 脚本需带 UTF-8 BOM，否则会按系统 ANSI 代码页解析报 Bad text encoding。
+  writeFileSync(nsiPath, '\uFEFF' + buildNsiScript({ version, releaseDir, outFile, iconFile }), 'utf8')
   console.log(`[installer] 已生成 NSIS 脚本：${nsiPath}`)
 
   const makensis = findMakensis() || 'makensis.exe'

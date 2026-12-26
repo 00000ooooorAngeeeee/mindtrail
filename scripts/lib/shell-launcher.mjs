@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 /** 壳 exe 名（与 desktop/wails/wails.json 的 outputfilename 一致）。 */
-export const SHELL_EXE_NAME = 'trailmind-shell.exe'
+export const SHELL_EXE_NAME = 'TrailMind.exe'
 
 /** release/ 相对仓库根（打包脚本 scripts/package-desktop.mjs 组装目标）。 */
 export const RELEASE_DIR_NAME = 'release'

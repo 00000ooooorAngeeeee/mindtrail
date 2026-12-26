@@ -1,6 +1,6 @@
 // 一键拉起 Wails 桌面端（C 档位：内嵌单文件 SQLite，无需便携 MySQL）。
 //
-// 流程：直接运行自包含产物 release/trailmind-shell.exe——
+// 流程：直接运行自包含产物 release/TrailMind.exe——
 // 壳自行拉起后端 app-image（bundled JRE + 注入 TRAILMIND_DB_PATH）→ 开 WebView2 窗口加载
 // http://wails.localhost/（壳内 AssetServer 同源反代 17860）→ 关窗优雅停止后端。
 import { spawn } from 'node:child_process'
@@ -31,7 +31,7 @@ const exe = resolveShellExe(ROOT)
 if (!exe) {
   console.error('[launch] 未找到壳产物，请先执行：')
   console.error('         npm run package          # 完整自包含打包（前端+后端 app-image+壳）')
-  console.error(`         期望位置：${resolveReleaseShellPath(ROOT)} 或 desktop/wails/build/bin/trailmind-shell.exe`)
+  console.error(`         期望位置：${resolveReleaseShellPath(ROOT)} 或 desktop/wails/build/bin/TrailMind.exe`)
   process.exit(1)
 }
 

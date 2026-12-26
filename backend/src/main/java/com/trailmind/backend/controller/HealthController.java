@@ -20,7 +20,7 @@ public class HealthController {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("status", "ok");
         data.put("app", "trailmind");
-        data.put("version", "0.0.1");
+        data.put("version", "0.9.0");
         return ApiResponse.ok(data);
     }
 }

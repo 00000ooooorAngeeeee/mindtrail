@@ -33,10 +33,12 @@ test('readVersion：取 package.json 版本号', () => {
   assert.match(v, /^\d+\.\d+\.\d+$/)
 })
 
-test('requiredReleaseEntries：含壳 exe 与后端 app-image（无便携 MySQL）', () => {
+test('requiredReleaseEntries：含 TrailMind.exe、后端 app-image 与 mcp/index.mjs（无便携 MySQL）', () => {
+  assert.strictEqual(SHELL_EXE_NAME, 'TrailMind.exe')
   assert.ok(REQUIRED_RELEASE_ENTRIES.includes(SHELL_EXE_NAME))
   assert.ok(REQUIRED_RELEASE_ENTRIES.includes(path.join('trailmind-backend', 'trailmind-backend.exe')))
-  assert.strictEqual(REQUIRED_RELEASE_ENTRIES.length, 2)
+  assert.ok(REQUIRED_RELEASE_ENTRIES.includes(path.join('mcp', 'index.mjs')))
+  assert.strictEqual(REQUIRED_RELEASE_ENTRIES.length, 3)
 })
 
 test('missingReleaseEntries：齐全返回空、缺项逐个报出', () => {
@@ -71,9 +73,9 @@ test('buildMakensisArgs：/V2 + 约定式图标 + 脚本路径', () => {
   assert.deepStrictEqual(buildMakensisArgs('D:\\t\\a.nsi'), ['/V2', 'D:\\t\\a.nsi'])
 })
 
-test('buildNsiScript：递归打包 release 整份布局（含后端）', () => {
-  const nsi = buildNsiScript({ version: '0.0.1', releaseDir: RELEASE, outFile: 'D:\\t\\release\\setup.exe', iconFile: 'D:\\t\\branding\\icon.ico' })
-  assert.match(nsi, /File \/r "D:\\t\\release\\\*\.\*"/)
+test('buildNsiScript：递归打包 release 整份布局（排除 .nsi/.zip/Setup.exe 防自我嵌套）', () => {
+  const nsi = buildNsiScript({ version: '0.9.0', releaseDir: RELEASE, outFile: 'D:\\t\\release\\setup.exe', iconFile: 'D:\\t\\branding\\icon.ico' })
+  assert.match(nsi, /File \/r \/x "\*\.nsi" \/x "\*\.zip" \/x "TrailMind-Setup-\*\.exe" "D:\\t\\release\\\*\.\*"/)
   assert.match(nsi, /OutFile "D:\\t\\release\\setup\.exe"/)
   assert.match(nsi, /Unicode true/)
 })
@@ -94,8 +96,8 @@ test('buildNsiScript：卸载保留用户数据并给出提示', () => {
 
 test('buildNsiScript：有/无图标两种情况（安装包 + 卸载程序图标同源）', () => {
   const withIcon = buildNsiScript({ version: '1.2.3', releaseDir: RELEASE, outFile: 'D:\\o.exe', iconFile: 'D:\\t\\branding\\icon.ico' })
-  assert.match(withIcon, /MUI_ICON "D:\\t\\branding\\icon\.ico"/)
-  assert.match(withIcon, /MUI_UNICON "D:\\t\\branding\\icon\.ico"/)
+  assert.match(withIcon, /!define MUI_ICON "D:\\t\\branding\\icon\.ico"/)
+  assert.match(withIcon, /!define MUI_UNICON "D:\\t\\branding\\icon\.ico"/)
   const noIcon = buildNsiScript({ version: '1.2.3', releaseDir: RELEASE, outFile: 'D:\\o.exe', iconFile: '' })
   assert.ok(!/MUI_ICON/.test(noIcon))
   assert.ok(!/MUI_UNICON/.test(noIcon))
