@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"os"
 	"path/filepath"
 
@@ -29,7 +30,9 @@ func appDir() string {
 // 前端因此可用 window.runtime.WindowMinimise/WindowToggleMaximise/Quit/WindowIsMaximised。
 // 窗口不内嵌任何前端资源（已删除 //go:embed），desktop/wails/frontend/ 仅作为 wails build
 // 所需的 frontend 目录占位（构建流程要求该目录存在，内容不参与运行）。
-func runWindow(app *App) error {
+const defaultBackendURL = "http://127.0.0.1:17860"
+
+func runWindow(app *App, upstreamURL string) error {
 	return wails.Run(&options.App{
 		Title:     "思迹 TrailMind",
 		Width:     1440,
@@ -38,8 +41,8 @@ func runWindow(app *App) error {
 		MinHeight: 640,
 		Frameless: true,
 		AssetServer: &assetserver.Options{
-			// 后端默认端口 17860（orchestrator.DefaultBackendPort，127.0.0.1 仅回环）。
-			Handler: newBackendProxy("http://127.0.0.1:17860"),
+			// 生产态指向后端默认端口 17860（127.0.0.1 仅回环）；开发直连态由 TRAILMIND_DEV_URL 指向 Vite。
+			Handler: newBackendProxy(upstreamURL),
 		},
 		// 原生窗口边框由产品自绘顶栏取代；主题跟随系统（Frameless 下主要影响 WebView2 的深色偏好）。
 		Windows: &windows.Options{Theme: windows.SystemDefault},
@@ -55,7 +58,15 @@ func main() {
 
 	if bindingsMode {
 		// 绑定生成模式：不起进程、不开窗（App.Run 生成绑定后退出）。
-		if err := runWindow(app); err != nil {
+		if err := runWindow(app, defaultBackendURL); err != nil {
+			println("Error:", err.Error())
+		}
+		return
+	}
+
+	if devURL := resolveDevUpstream(os.Getenv("TRAILMIND_DEV_URL")); devURL != "" {
+		log.Printf("[wails-shell] 开发直连模式：窗口反代至 %s（跳过内嵌后端编排）", devURL)
+		if err := runWindow(app, devURL); err != nil {
 			println("Error:", err.Error())
 		}
 		return
@@ -65,7 +76,7 @@ func main() {
 	// 完整编排（C 档位单文件 SQLite）：清理遗留孤儿 → 起 backend（注入 TRAILMIND_DB_PATH）→
 	// 开窗（同源反代到后端）→ 关窗后优雅停 backend（shutdown + kill 兜底）。
 	err := shell.Run(os.Getenv("APPDATA"), appDir(), func() error {
-		return runWindow(app)
+		return runWindow(app, defaultBackendURL)
 	})
 	if err != nil {
 		println("Error:", err.Error())

@@ -81,6 +81,30 @@ func serveBackendNotReady(rw http.ResponseWriter, _ *http.Request) {
 	http.Error(rw, backendNotReadyMessage, http.StatusBadGateway)
 }
 
+// resolveDevUpstream 解析开发直连上游地址（TRAILMIND_DEV_URL）。
+// 仅放行 http/https 且主机为本机回环（127.0.0.1 / localhost / ::1），返回规范化 scheme://host；
+// 为空、非法或非回环均返回 ""（回退到生产态内嵌后端编排）。
+func resolveDevUpstream(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	target, err := url.Parse(trimmed)
+	if err != nil || target.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(target.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	switch strings.ToLower(target.Hostname()) {
+	case "127.0.0.1", "localhost", "::1":
+		return scheme + "://" + target.Host
+	default:
+		return ""
+	}
+}
+
 // isHTMLContentType 判定响应 Content-Type 是否为 HTML（大小写不敏感，含参数时同样命中）。
 func isHTMLContentType(contentType string) bool {
 	return strings.Contains(strings.ToLower(contentType), "text/html")

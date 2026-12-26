@@ -252,3 +252,30 @@ func TestNewBackendProxyInvalidBaseURL(t *testing.T) {
 		})
 	}
 }
+
+// resolveDevUpstream 仅放行本机回环 http/https 地址，拒绝外网域名、非 HTTP 协议与非法 URL。
+func TestResolveDevUpstream(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"", ""},
+		{"   ", ""},
+		{"http://127.0.0.1:5173", "http://127.0.0.1:5173"},
+		{"http://localhost:5173/", "http://localhost:5173"},
+		{"HTTP://LOCALHOST:5173/app", "http://LOCALHOST:5173"},
+		{"http://[::1]:5173", "http://[::1]:5173"},
+		{"https://127.0.0.1:5173", "https://127.0.0.1:5173"},
+		{"https://evil.example:5173", ""},
+		{"http://192.168.1.10:5173", ""},
+		{"ftp://127.0.0.1:5173", ""},
+		{"://bad-url", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.raw, func(t *testing.T) {
+			if got := resolveDevUpstream(tc.raw); got != tc.want {
+				t.Errorf("resolveDevUpstream(%q) = %q，期望 %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}

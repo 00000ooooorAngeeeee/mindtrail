@@ -26,7 +26,7 @@
 ## 快速命令
 
 - `npm run dev`：开发态联调（后端 `mvn spring-boot:run` + vite dev server → http://localhost:5173）
-- `npm run dev:shell`：改完前端想在**壳里**看效果（build 前端 → 同步后端 static → 起壳，避免跑 stale 产物）
+- `npm run dev:shell`：开发态桌面壳直连 Vite 热更新（`TRAILMIND_DEV_URL=http://127.0.0.1:5173`，零 `jpackage`，仅在壳源码变更或传入 `--rebuild-shell` 时重编 Go 壳；复用或按需拉起后端与 Vite）
 - `npm run launch`：一键拉起桌面端（Wails 壳自拉便携 MySQL + 后端 app-image，窗口经 wails.localhost 同源反代加载；项目根「启动 TrailMind」快捷方式即调用它）
 - `npm run package`：**完整自包含打包**（前端 → 后端 app-image → 便携 MySQL → 壳 → `release/`；无需预装 Java/MySQL）
 - `npm run package:installer`：**出 NSIS 安装包**（`release/TrailMind-Setup-<版本>.exe`，双击安装即用；需先装 NSIS 3.x）
