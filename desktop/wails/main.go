@@ -50,6 +50,8 @@ func runWindow(app *App, upstreamURL string) error {
 		BackgroundColour: &options.RGBA{R: 241, G: 239, B: 233, A: 255},
 		OnStartup:        app.startup,
 		OnDomReady:       app.domReady,
+		OnBeforeClose:    app.beforeClose,
+		OnShutdown:       app.shutdown,
 	})
 }
 
@@ -69,6 +71,11 @@ func main() {
 		if err := runWindow(app, devURL); err != nil {
 			println("Error:", err.Error())
 		}
+		return
+	}
+
+	if tryWakeExistingTrayInstance() {
+		log.Printf("[wails-shell] 检测到已有思迹实例，已唤醒主窗口")
 		return
 	}
 
