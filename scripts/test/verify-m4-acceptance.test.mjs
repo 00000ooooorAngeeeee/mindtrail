@@ -7,7 +7,7 @@ import { FIXTURE, isOldEnough, planFixtureTimes, backdateSql } from '../verify-m
 const DAY = 86400_000
 
 test('isOldEnough：距今 ≥7 天为真，不足为假，非法串为假', () => {
-  const now = Date.parse('2026-08-16T12:00:00+08:00')
+  const now = new Date(2026, 7, 16, 12, 0, 0).getTime()
   assert.strictEqual(isOldEnough('2026-08-06T09:00:00', 7, now), true)
   assert.strictEqual(isOldEnough('2026-08-09T12:00:00', 7, now), true) // 恰好 7 天
   assert.strictEqual(isOldEnough('2026-08-09T12:30:00', 7, now), false) // 差 30 分钟（超容差）
@@ -16,7 +16,7 @@ test('isOldEnough：距今 ≥7 天为真，不足为假，非法串为假', () 
 })
 
 test('planFixtureTimes：10 天前 09:00–11:30，9 个条目时间单调递增且格式合法', () => {
-  const t = planFixtureTimes(Date.parse('2026-08-16T21:00:00+08:00'))
+  const t = planFixtureTimes(new Date(2026, 7, 16, 21, 0, 0).getTime())
   assert.strictEqual(t.sessionStart.slice(0, 10), '2026-08-06')
   assert.strictEqual(t.sessionStart.slice(11), '09:00:00')
   assert.strictEqual(t.sessionEnd.slice(11), '11:30:00')
@@ -28,7 +28,7 @@ test('planFixtureTimes：10 天前 09:00–11:30，9 个条目时间单调递增
 })
 
 test('backdateSql：session 起止时间回填 + 条目按 seq 回填 + ELSE 保护防 NULL', () => {
-  const t = planFixtureTimes(Date.parse('2026-08-16T21:00:00+08:00'))
+  const t = planFixtureTimes(new Date(2026, 7, 16, 21, 0, 0).getTime())
   const sql = backdateSql(248, t)
   assert.ok(sql.includes(`UPDATE session SET started_at='${t.sessionStart}'`))
   assert.ok(sql.includes(`WHERE id=248`))
