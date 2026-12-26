@@ -2,6 +2,7 @@
 // 覆盖纯决策函数：Main-Class 解析、jdeps 模块解析/合并、jlink/jpackage 参数构造、占位 ICO 生成、JDK 目录挑选（docs/08 §6 DoD「关键逻辑补单测」）。
 import { test } from 'node:test'
 import assert from 'node:assert'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -106,7 +107,8 @@ test('preferJdkDir：只有更旧 JDK 或无候选返回 null', () => {
 })
 
 test('resolveBackendJarName：从根 package.json 动态读取后端 jar 文件名', () => {
-  assert.strictEqual(resolveBackendJarName(REPO_ROOT), 'trailmind-backend-0.9.0.jar')
+  const { version } = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))
+  assert.strictEqual(resolveBackendJarName(REPO_ROOT), `trailmind-backend-${version}.jar`)
 })
 
 test('parseJdkMajor：解析 release 文件的 JAVA_VERSION', () => {
