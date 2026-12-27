@@ -85,7 +85,7 @@ function formatPruneMarkdown(report) {
 export function createTrailmindMcpServer({ client, maxSproutsPerSession = 12 }) {
   const server = new McpServer({
     name: 'trailmind',
-    version: '0.9.1',
+    version: '0.9.2',
   })
 
   let sproutCount = 0

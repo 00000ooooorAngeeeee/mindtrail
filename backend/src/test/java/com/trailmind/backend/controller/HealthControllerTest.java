@@ -22,7 +22,7 @@ class HealthControllerTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.status").value("ok"))
                 .andExpect(jsonPath("$.data.app").value("trailmind"))
-                .andExpect(jsonPath("$.data.version").value("0.9.1"))
+                .andExpect(jsonPath("$.data.version").value("0.9.2"))
                 .andExpect(jsonPath("$.message").value("ok"));
     }
 }
