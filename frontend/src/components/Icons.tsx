@@ -234,6 +234,15 @@ export function IconArchive({ size = 15, ...props }: IconProps) {
   )
 }
 
+export function IconGitCommit({ size = 12, ...props }: IconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <circle cx="8" cy="8" r="2.7" />
+      <path d="M1.8 8h3.5M10.7 8h3.5" />
+    </svg>
+  )
+}
+
 export function IconMonitor({ size = 15, ...props }: IconProps) {
   return (
     <svg {...baseProps(size, props)}>

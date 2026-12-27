@@ -309,31 +309,12 @@ describe('App 壳层（路线A精修版）', () => {
     await waitFor(() => expect(screen.getByTestId('mm-editor')).toHaveTextContent('导图编辑器 #10'))
   })
 
-  it('点击顶部 master 分支按钮弹出 Git 提交浮层而非跳转设置', async () => {
+  it('顶栏不再渲染重型 master/仓库提交浮层按钮', async () => {
     workspacesMock.mockResolvedValue([{ ...ws, repoPath: 'E:/repo' }])
-    commitsMock.mockResolvedValue([
-      {
-        hash: 'abcdef1234567890abcdef1234567890abcdef12',
-        author: '开发者',
-        time: '2026-12-25T19:00:00',
-        message: 'feat: 完成路线A极简侧栏',
-        files: ['App.tsx'],
-      },
-    ])
-
-    render(<App />)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'master' })).toBeInTheDocument())
-
-    fireEvent.click(screen.getByRole('button', { name: 'master' }))
-    const dialog = await screen.findByRole('dialog', { name: '仓库与最近提交' })
-    expect(within(dialog).getByText('E:/repo')).toBeInTheDocument()
-    expect(within(dialog).getByText('abcdef1')).toBeInTheDocument()
-    expect(within(dialog).getByText('feat: 完成路线A极简侧栏')).toBeInTheDocument()
-    expect(screen.queryByTestId('settings-panel')).not.toBeInTheDocument()
-
-    // 从浮层可一键跳转到时间线
-    fireEvent.click(within(dialog).getByRole('button', { name: /在时间线中查看完整提交/ }))
-    await waitFor(() => expect(screen.getByTestId('session-view')).toBeInTheDocument())
+    const { container } = render(<App />)
+    await waitFor(() => expect(screen.getByTestId('mm-editor')).toBeInTheDocument())
+    expect(container.querySelector('#repoBtn')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'master' })).not.toBeInTheDocument()
   })
 
   it('点击左上角 Logo 从时间线返回当前项目主画布；在当前导图重复点击不卡加载中；设置弹窗不卸载画布', async () => {

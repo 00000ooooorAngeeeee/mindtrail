@@ -45,30 +45,31 @@ class MindmapSproutUtilTest {
     }
 
     @Test
-    void sprout_allows_depth_4_and_rejects_depth_5() {
+    void sprout_allows_depth_5_and_rejects_depth_6() {
         String json = MindmapContentUtil.defaultContentJson(); // n1: depth 1
         MindmapSproutUtil.SproutResult d2 = MindmapSproutUtil.sproutNode(json, "n1", "L2", "", List.of());
         MindmapSproutUtil.SproutResult d3 = MindmapSproutUtil.sproutNode(d2.contentJson(), d2.nodeId(), "L3", "", List.of());
         MindmapSproutUtil.SproutResult d4 = MindmapSproutUtil.sproutNode(d3.contentJson(), d3.nodeId(), "L4", "", List.of());
-        assertEquals(4, d4.depth());
+        MindmapSproutUtil.SproutResult d5 = MindmapSproutUtil.sproutNode(d4.contentJson(), d4.nodeId(), "L5", "", List.of());
+        assertEquals(5, d5.depth());
 
         BadRequestException ex = assertThrows(BadRequestException.class,
-                () -> MindmapSproutUtil.sproutNode(d4.contentJson(), d4.nodeId(), "L5", "", List.of()));
-        assertTrue(ex.getMessage().contains("4层"));
+                () -> MindmapSproutUtil.sproutNode(d5.contentJson(), d5.nodeId(), "L6", "", List.of()));
+        assertTrue(ex.getMessage().contains("5层"));
     }
 
     @Test
-    void sprout_allows_8_children_and_rejects_9th() {
+    void sprout_allows_12_children_and_rejects_13th() {
         String json = MindmapContentUtil.defaultContentJson();
-        for (int i = 1; i <= 8; i++) {
+        for (int i = 1; i <= 12; i++) {
             MindmapSproutUtil.SproutResult r = MindmapSproutUtil.sproutNode(json, "n1", "模块" + i, "", List.of());
             json = r.contentJson();
             assertEquals(i, r.siblingCount());
         }
         String finalJson = json;
         BadRequestException ex = assertThrows(BadRequestException.class,
-                () -> MindmapSproutUtil.sproutNode(finalJson, "n1", "模块9", "", List.of()));
-        assertTrue(ex.getMessage().contains("8个子节点"));
+                () -> MindmapSproutUtil.sproutNode(finalJson, "n1", "模块13", "", List.of()));
+        assertTrue(ex.getMessage().contains("12个子节点"));
     }
 
     @Test
@@ -83,10 +84,28 @@ class MindmapSproutUtilTest {
     }
 
     @Test
+    void sprout_with_commit_and_updateNodeCommit() throws Exception {
+        String base = MindmapContentUtil.defaultContentJson();
+        MindmapSproutUtil.SproutResult r = MindmapSproutUtil.sproutNode(
+                base, "n1", "托盘常驻", "右键菜单与隐藏", List.of(),
+                new MindmapSproutUtil.NodeCommit("feat(desktop): 新增Windows系统托盘", "2026-12-26T14:49:00"));
+        JsonNode c = MAPPER.readTree(r.contentJson()).path("nodes").path(r.nodeId()).path("commit");
+        assertEquals("feat(desktop): 新增Windows系统托盘", c.path("message").asText());
+        assertEquals("2026-12-26T14:49:00", c.path("time").asText());
+
+        List<MindmapSproutUtil.OutlineNode> outline = MindmapSproutUtil.buildOutline(r.contentJson(), Map.of());
+        assertFalse(outline.get(0).committed());
+        assertTrue(outline.get(1).committed());
+
+        String cleared = MindmapSproutUtil.updateNodeCommit(r.contentJson(), r.nodeId(), null);
+        assertFalse(MAPPER.readTree(cleared).path("nodes").path(r.nodeId()).has("commit"));
+    }
+
+    @Test
     void updateNodeNote_and_outline_and_prune_report() throws Exception {
         String json = MindmapContentUtil.defaultContentJson();
         String seedId = null;
-        for (int i = 1; i <= 6; i++) {
+        for (int i = 1; i <= 10; i++) {
             MindmapSproutUtil.SproutResult r = MindmapSproutUtil.sproutNode(json, "n1", "子" + i, "摘句" + i, List.of());
             json = r.contentJson();
             if (i == 1) {
@@ -97,16 +116,16 @@ class MindmapSproutUtilTest {
         assertEquals("刷新后摘句", MAPPER.readTree(updated).path("nodes").path(seedId).path("note").asText());
 
         List<MindmapSproutUtil.OutlineNode> outline = MindmapSproutUtil.buildOutline(updated, Map.of(seedId, List.of(10L)));
-        assertEquals(7, outline.size());
+        assertEquals(11, outline.size());
         assertEquals(1, outline.get(0).depth());
         assertFalse(outline.get(0).draft());
         assertEquals(1, outline.get(1).linkCount());
         assertTrue(outline.get(1).draft());
 
         MindmapSproutUtil.PruneReport report = MindmapSproutUtil.suggestPrune(updated, Map.of(seedId, List.of(10L)));
-        assertEquals(7, report.totalNodes());
-        assertEquals(6, report.draftCount());
+        assertEquals(11, report.totalNodes());
+        assertEquals(10, report.draftCount());
         assertEquals(1, report.crowdedParents().size());
-        assertEquals(5, report.emptyDrafts().size());
+        assertEquals(9, report.emptyDrafts().size());
     }
 }

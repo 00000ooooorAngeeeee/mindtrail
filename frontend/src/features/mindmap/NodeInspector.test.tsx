@@ -7,7 +7,6 @@ import type { MindmapNode } from './content'
 
 vi.mock('../../api/linkage', () => ({ getNodeLinks: vi.fn() }))
 vi.mock('../../api/sessions', () => ({ getSession: vi.fn() }))
-vi.mock('../../api/git', () => ({ getSessionCommits: vi.fn(), getCommitDetail: vi.fn() }))
 
 const getNodeLinksMock = vi.mocked(getNodeLinks)
 const getSessionMock = vi.mocked(getSession)
@@ -111,6 +110,31 @@ describe('NodeInspector 即点即改工作台（方案A）', () => {
     fireEvent.click(screen.getByRole('button', { name: '删除节点' }))
     expect(onDeleteNode).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: '样式' })).toBeInTheDocument()
+  })
+
+  it('节点含 commit 时展示已提交标记、提交消息与提交时间，支持清除', () => {
+    const onClearCommit = vi.fn()
+    render(
+      <NodeInspector
+        mindmapId={1}
+        mindmapName="产品全景"
+        node={{
+          ...sampleNode,
+          commit: { message: 'feat(desktop): 新增Windows系统托盘', time: '2026-12-26T14:49:00' },
+        }}
+        selectedCount={1}
+        linkCount={0}
+        onLocate={vi.fn()}
+        onClearCommit={onClearCommit}
+        onUpdateStyles={vi.fn()}
+        onOpenEntry={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('已提交')).toBeInTheDocument()
+    expect(screen.getByText('feat(desktop): 新增Windows系统托盘')).toBeInTheDocument()
+    expect(screen.getByText(/12-26 14:49/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '清除提交标记' }))
+    expect(onClearCommit).toHaveBeenCalledTimes(1)
   })
 
   it('未选中节点时展示导图指挥板、待确认 AI 新枝清单与底部快速记录', async () => {

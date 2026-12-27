@@ -46,8 +46,8 @@ const FALLBACK_SETUP: AgentSetupInfo = {
     '## 思迹（TrailMind）自动记录纪律',
     '1. 新会话开始且已接入 `trailmind` MCP 时，先调用 `trailmind_get_context`（传当前仓库绝对路径）了解导图骨架与历史坑点。',
     '2. 仅在 4 类转折点调用 `trailmind_log_milestone`：拍板取舍（decision）、真踩坑（pitfall）、阶段完成（progress）、遗留待办（todo）。',
-    '3. 优先挂到现有节点（传 nodeId，可选刷新 updateNodeNote），单条 summary ≤40 字、detail ≤260 字。',
-    '4. 仅现有节点装不下新模块时调用 `trailmind_sprout_node` 长草稿新枝（深度 ≤4 层、单轮最多 1–2 个）。',
+    '3. 按子任务自然长出子节点（1 个子节点 = 1 件独立的事，单节点尽量只放 1–2 条同主题记录）；切到新子任务时优先调用 `trailmind_sprout_node`（可一步带入 initialSummary 与 commitHash="HEAD" 标记节点「已提交」），深度 ≤5 层、单父 ≤12 子。',
+    '4. 仅补充同主题进展时调用 `trailmind_log_milestone` 挂到现有节点（传 nodeId，可选刷新 updateNodeNote 或 commitHash/commitMessage），禁止把单文件或零碎小修单独建节点。',
   ].join('\n'),
 }
 

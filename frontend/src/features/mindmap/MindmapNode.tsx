@@ -15,8 +15,8 @@ import {
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { useMindmapStore } from '../../store/useMindmapStore'
 import { ENTRY_DRAG_MIME } from '../session/SessionTape'
-import { IconChevronDown, IconGrip } from '../../components/Icons'
-import type { MindmapNodeStyle } from './content'
+import { IconChevronDown, IconGitCommit, IconGrip } from '../../components/Icons'
+import type { MindmapNodeCommit, MindmapNodeStyle } from './content'
 import type { NodeTypeBadge } from '../../api/types'
 import { summarizeNodeMarkers } from './nodeMarkers'
 import { nodeColor } from './nodeStyle'
@@ -40,6 +40,8 @@ export type MindmapNodeData = {
   sticky?: boolean
   /** AI 自动生长的萌芽草稿态（虚线边框 + 待确认角标）。 */
   draft?: boolean
+  /** 轻提交标记（画布纯图标+已提交）。 */
+  commit?: MindmapNodeCommit | null
   /** 左侧结构/合并手柄拖动时的落点视觉状态。 */
   dropIntent?: NodeDropIntentView | null
   /** 正在被左侧结构手柄拖动作为源节点（微淡提示）。 */
@@ -142,7 +144,8 @@ export function MindmapNode({ id, data, selected }: NodeProps<MindmapRFNode>) {
   const linkCount = data.linkCount ?? 0
   const markerSummary = summarizeNodeMarkers(data.linkBadges, 3)
   const hasMarkers = markerSummary.visible.length > 0
-  const showFoot = !(data.sticky && data.text.trim() === '' && !excerpt) || linkCount > 0 || hasMarkers
+  const hasCommit = Boolean(data.commit?.message?.trim())
+  const showFoot = !(data.sticky && data.text.trim() === '' && !excerpt) || linkCount > 0 || hasMarkers || hasCommit
 
   const classes = [
     'mm-node',
@@ -337,7 +340,17 @@ export function MindmapNode({ id, data, selected }: NodeProps<MindmapRFNode>) {
             )}
             {showFoot && (
               <div className="node-foot">
-                <span className="ntag-spacer" />
+                {hasCommit ? (
+                  <span
+                    className="mm-commit-tag"
+                    title={data.commit?.time ? `${data.commit.message}\n${data.commit.time}` : data.commit?.message}
+                  >
+                    <IconGitCommit size={11} />
+                    <span>已提交</span>
+                  </span>
+                ) : (
+                  <span className="ntag-spacer" />
+                )}
                 {linkCount > 0 ? (
                   <button
                     type="button"

@@ -802,9 +802,6 @@ export default function App() {
               meta={viewMeta}
               onNewNode={() => mmRef.current?.addNode()}
               onNewMindmap={() => requestSwitcher('mindmap')}
-              repoPath={open?.repoPath ?? null}
-              repoBranch={index.branch}
-              commits={index.commits}
               onOpenTimeline={handleOpenTimeline}
               onOpenCanvas={handleGoHome}
               onCloseSession={handleGoHome}
@@ -843,7 +840,6 @@ export default function App() {
                 inspectorSlot={inspectorSlot}
                 sessionId={currentSessionId}
                 recordSignal={recordSignal}
-                repoPath={open?.repoPath ?? null}
                 onOpenEntry={handleOpenSessionEntry}
                 onOpenSession={(sessionId) => openSession(sessionId)}
                 onStartSession={handleOpenTimeline}

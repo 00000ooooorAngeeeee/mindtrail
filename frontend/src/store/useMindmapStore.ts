@@ -19,13 +19,14 @@ import {
   serializeContent,
   toggleCollapse as toggleCollapsePure,
   updateEdgeLabel as updateEdgeLabelPure,
+  updateNodeCommit as updateNodeCommitPure,
   updateNodeNote as updateNodeNotePure,
   updateNodesStyle as updateNodesStylePure,
   updateNodeTags as updateNodeTagsPure,
   updateNodeText,
   addSibling as addSiblingPure,
 } from '../features/mindmap/content'
-import type { MindmapContent, MindmapNodeStyle } from '../features/mindmap/content'
+import type { MindmapContent, MindmapNodeCommit, MindmapNodeStyle } from '../features/mindmap/content'
 import {
   addFreeEdge as addFreeEdgePure,
   moveNodesLayout as moveNodesLayoutPure,
@@ -70,6 +71,7 @@ interface MindmapState {
   addStickyNote: (layout?: { x: number; y: number } | null) => void
   updateText: (id: string, text: string) => void
   updateNote: (id: string, note: string) => void
+  updateCommit: (id: string, commit: MindmapNodeCommit | null) => void
   updateTags: (id: string, tags: string[]) => void
   updateStyles: (ids: string[], style: Partial<MindmapNodeStyle>) => void
   deleteNode: (id: string) => void
@@ -244,6 +246,12 @@ export const useMindmapStore = create<MindmapState>()((set, get) => {
       const { content } = get()
       if (!content) return
       apply(updateNodeNotePure(content, id, note))
+    },
+
+    updateCommit: (id, commit) => {
+      const { content } = get()
+      if (!content) return
+      apply(updateNodeCommitPure(content, id, commit))
     },
 
     updateTags: (id, tags) => {

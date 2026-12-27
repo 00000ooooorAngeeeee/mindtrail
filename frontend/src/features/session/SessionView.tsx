@@ -1,33 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
 import { getSessionLinks } from '../../api/linkage'
-import { bindCommits, getCommitDetail, getCommits, getSessionCommits, unbindCommit } from '../../api/git'
 import { exportSessionMarkdown, getSession } from '../../api/sessions'
 import { IconBookmark, IconDownload } from '../../components/Icons'
 import {
   ENTRY_TYPE_ICONS,
   ENTRY_TYPE_LABELS,
-  type BoundCommit,
   type Entry,
   type EntryType,
-  type GitCommit,
   type NodeRef,
   type Session,
 } from '../../api/types'
 import { PRIMARY_ENTRY_TYPES, SHORT_TYPE_LABELS } from '../mindmap/nodeMarkers'
-import { CommitDetailModal } from './CommitDetailModal'
 import { EntryCard } from './EntryCard'
 import { EntryNodeLinkDialog } from '../linkage/EntryNodeLinkDialog'
-import {
-  GIT_POLL_INTERVAL_MS,
-  dismissSuggestion,
-  firstLine,
-  loadGitSuggest,
-  nextSuggestion,
-  saveGitSuggest,
-  shortHash,
-  unboundCommits,
-} from './gitTimeline'
 import { useInfiniteScroll } from './useInfiniteScroll'
 import { formatTime } from './time'
 import { downloadTextFile, sanitizeFileName } from '../../utils/download'
@@ -35,7 +21,6 @@ import '../linkage/linkage.css'
 import './session.css'
 
 export const PAGE_SIZE = 50
-const GIT_COMMIT_PAGE_LIMIT = 50
 
 /**
  * 会话详情页（时间线，07 §6 任务二/三/四 + M4 任务一搜索跳转 + 界面原型 02 工作台语言）：
@@ -89,20 +74,6 @@ export function SessionView({
   const [summarizing, setSummarizing] = useState(false)
   const [summaryDraft, setSummaryDraft] = useState('')
   const [exporting, setExporting] = useState(false)
-
-  // Git 状态（任务三）：提交列表、绑定关系、建议卡片（提交 hash）、面板开关、防重叠轮询标志
-  const [gitCommits, setGitCommits] = useState<GitCommit[]>([])
-  const [boundCommits, setBoundCommits] = useState<BoundCommit[]>([])
-  const [suggestHash, setSuggestHash] = useState<string | null>(null)
-  const [gitPanelOpen, setGitPanelOpen] = useState(false)
-  const [gitError, setGitError] = useState<string | null>(null)
-  const [binding, setBinding] = useState(false)
-  const pollingRef = useRef(false)
-
-  // commit 详情弹层（任务四）：{ entryId, hash } 定位绑定关系；detailData 为展示数据
-  const [detailTarget, setDetailTarget] = useState<{ entryId: number; hash: string } | null>(null)
-  const [detailData, setDetailData] = useState<GitCommit | null>(null)
-  const [detailError, setDetailError] = useState<string | null>(null)
 
   // 联动（v1.1 P1）：会话内条目引用（entryId → 节点列表，批量回填避免 N+1）+ 引用管理对话框
   const [linksByEntry, setLinksByEntry] = useState<Record<number, NodeRef[]>>({})
@@ -169,146 +140,6 @@ export function SessionView({
     const timer = setTimeout(() => setFlashEntryId(null), 2000)
     return () => clearTimeout(timer)
   }, [entries, initialHighlightEntryId])
-
-  // Git 轮询（07 §6 任务三）：会话带仓库时拉取提交与绑定关系；
-  // active 会话每 5s 轮询感知新提交（PRD C3.2），completed 会话仅拉取一次（04 §6.2「下次打开可继续检测」）。
-  const refreshGit = useCallback(async () => {
-    if (pollingRef.current) return // 防重叠：请求超时（10s）大于轮询间隔（5s）时跳过本轮
-    const repoPath = session?.repoPath
-    if (!repoPath) return
-    pollingRef.current = true
-    try {
-      const [commits, bound] = await Promise.all([
-        getCommits(repoPath, { since: session?.startHead ?? undefined, limit: GIT_COMMIT_PAGE_LIMIT }),
-        getSessionCommits(sessionId),
-      ])
-      setGitCommits(commits)
-      setBoundCommits(bound)
-      const state = loadGitSuggest(sessionId)
-      setSuggestHash(nextSuggestion(commits, new Set(bound.map((b) => b.commitHash)), state)?.hash ?? null)
-      setGitError(null)
-    } catch (e) {
-      setGitError(e instanceof Error ? e.message : '加载 Git 提交失败')
-    } finally {
-      pollingRef.current = false
-    }
-  }, [sessionId, session?.repoPath, session?.startHead])
-
-  useEffect(() => {
-    void refreshGit()
-    if (session?.status === 'active' && session?.repoPath) {
-      const timer = setInterval(() => void refreshGit(), GIT_POLL_INTERVAL_MS)
-      return () => clearInterval(timer)
-    }
-  }, [refreshGit, session?.status, session?.repoPath])
-
-  const boundByHash = new Set(boundCommits.map((b) => b.commitHash))
-  const unbound = unboundCommits(gitCommits, boundByHash)
-  const suggestCommit = gitCommits.find((c) => c.hash === suggestHash) ?? null
-
-  /** 绑定成功后本地回填：条目徽标 + 绑定关系（避免整页重载打断时间线）。 */
-  const applyLocalBind = useCallback(
-    (entryId: number, hash: string) => {
-      setEntries((prev) =>
-        prev.map((e) =>
-          e.id === entryId && !(e.commits ?? []).includes(hash) ? { ...e, commits: [...(e.commits ?? []), hash] } : e,
-        ),
-      )
-      setBoundCommits((prev) =>
-        prev.some((b) => b.entryId === entryId && b.commitHash === hash)
-          ? prev
-          : [...prev, { entryId, commitHash: hash, repoPath: session?.repoPath ?? '', boundAt: new Date().toISOString() }],
-      )
-    },
-    [session?.repoPath],
-  )
-
-  /** 一键绑定到最近条目（PRD C3.4「绑定到当前条目」）。 */
-  const bindToLatest = async (hash: string) => {
-    const target = entries.length > 0 ? entries[entries.length - 1] : undefined
-    if (!target || binding) return
-    setBinding(true)
-    try {
-      await bindCommits(target.id, [hash])
-      applyLocalBind(target.id, hash)
-      setSuggestHash(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '绑定提交失败')
-    } finally {
-      setBinding(false)
-    }
-  }
-
-  /** 忽略建议：当前未绑定提交全部标记已见 + 提醒次数 +1（同会话最多 3 次提醒，07 §6）。 */
-  const handleIgnoreSuggestion = () => {
-    const state = dismissSuggestion(gitCommits, boundByHash, loadGitSuggest(sessionId))
-    saveGitSuggest(sessionId, state)
-    setSuggestHash(null)
-  }
-
-  /** 解绑（PRD C3.5）：徽标点击或面板绑定行点击，二次确认后删除绑定关系。 */
-  const handleUnbind = async (entryId: number, hash: string) => {
-    if (!confirm('解除该提交与条目的绑定？')) return
-    try {
-      await unbindCommit(entryId, hash)
-      setEntries((prev) => prev.map((e) => (e.id === entryId ? { ...e, commits: (e.commits ?? []).filter((h) => h !== hash) } : e)))
-      setBoundCommits((prev) => prev.filter((b) => !(b.entryId === entryId && b.commitHash === hash)))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '解绑失败')
-    }
-  }
-
-  /** 打开 commit 详情弹层（PRD C3.5）：优先用 Git 面板缓存，缓存没有（绑定提交超出 50 条窗口）再走详情接口。 */
-  const openCommitDetail = useCallback(
-    (entry: Entry, hash: string) => {
-      setDetailTarget({ entryId: entry.id, hash })
-      setDetailError(null)
-      const cached = gitCommits.find((c) => c.hash === hash)
-      if (cached) {
-        setDetailData(cached)
-        return
-      }
-      const repoPath = session?.repoPath
-      if (!repoPath) {
-        setDetailError('会话未关联 Git 仓库，无法读取提交详情')
-        setDetailData(null)
-        return
-      }
-      setDetailData(null)
-      getCommitDetail(repoPath, hash)
-        .then(setDetailData)
-        .catch((e: unknown) => {
-          setDetailError(e instanceof Error ? e.message : '读取提交详情失败')
-        })
-    },
-    [gitCommits, session?.repoPath],
-  )
-
-  const closeCommitDetail = useCallback(() => {
-    setDetailTarget(null)
-    setDetailData(null)
-    setDetailError(null)
-  }, [])
-
-  /** 弹层内解绑：确认 → 解绑 → 本地回填移除徽标 → 关闭弹层。 */
-  const unbindFromDetail = async () => {
-    if (!detailTarget) return
-    if (!confirm('解除该提交与条目的绑定？')) return
-    try {
-      await unbindCommit(detailTarget.entryId, detailTarget.hash)
-      setEntries((prev) =>
-        prev.map((e) =>
-          e.id === detailTarget.entryId
-            ? { ...e, commits: (e.commits ?? []).filter((h) => h !== detailTarget.hash) }
-            : e,
-        ),
-      )
-      setBoundCommits((prev) => prev.filter((b) => !(b.entryId === detailTarget.entryId && b.commitHash === detailTarget.hash)))
-      closeCommitDetail()
-    } catch (e) {
-      setDetailError(e instanceof Error ? e.message : '解绑失败')
-    }
-  }
 
   /** 导出会话 Markdown（严格 06 §4 协议）。 */
   const handleExportMarkdown = async () => {
@@ -438,71 +269,6 @@ export function SessionView({
         </div>
       )}
 
-      {suggestCommit && (
-        <div className="git-suggest">
-          <p>
-            检测到新提交 <code title={suggestCommit.hash}>{shortHash(suggestCommit.hash)}</code>{' '}
-            {firstLine(suggestCommit.message)}
-            {unbound.length > 1 ? `（共 ${unbound.length} 个未绑定）` : ''}
-          </p>
-          <button onClick={() => void bindToLatest(suggestCommit.hash)} disabled={entries.length === 0 || binding}>
-            {binding ? '绑定中…' : '绑定到最近条目'}
-          </button>
-          <button onClick={handleIgnoreSuggestion}>忽略</button>
-          {entries.length === 0 && <span className="muted">先追加一条记录才能绑定</span>}
-        </div>
-      )}
-
-      {session.repoPath && (
-        <section className="git-panel" aria-label="Git 时间线">
-          <button type="button" className="git-panel-toggle" onClick={() => setGitPanelOpen((v) => !v)}>
-            {gitPanelOpen ? '▾' : '▸'} Git 时间线（{gitCommits.length} 个提交
-            {unbound.length > 0 ? ` · ${unbound.length} 未绑定` : ''}）
-          </button>
-          {gitError && (
-            <p className="error" role="alert">
-              {gitError}
-            </p>
-          )}
-          {gitPanelOpen &&
-            (gitCommits.length === 0 ? (
-              <p className="muted" data-testid="git-panel-empty">
-                尚未检测到提交，先关联仓库或完成一次 git commit
-              </p>
-            ) : (
-              <ul className="git-commit-list">
-                {gitCommits.map((c) => {
-                  const bound = boundCommits.find((b) => b.commitHash === c.hash)
-                  return (
-                    <li key={c.hash} className="git-commit-item">
-                      <code className="commit-hash" title={c.hash}>
-                        {shortHash(c.hash)}
-                      </code>
-                      <span className="commit-msg">{firstLine(c.message)}</span>
-                      <span className="commit-meta">
-                        {formatTime(c.time)} · {c.author} · {c.files.length} 文件
-                      </span>
-                      {bound ? (
-                        <button
-                          className="commit-bound"
-                          title="点击解绑"
-                          onClick={() => void handleUnbind(bound.entryId, c.hash)}
-                        >
-                          已绑定 #{entries.find((e) => e.id === bound.entryId)?.seq ?? '–'}
-                        </button>
-                      ) : (
-                        <button disabled={entries.length === 0 || binding} onClick={() => void bindToLatest(c.hash)}>
-                          绑定到最近条目
-                        </button>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            ))}
-        </section>
-      )}
-
       {entries.length === 0 && !loading ? (
         <p className="muted session-empty">暂无条目</p>
       ) : (
@@ -566,7 +332,6 @@ export function SessionView({
                     setEditContent(e.contentMd)
                   }}
                   onDelete={(e) => void handleDelete(e)}
-                  onCommitClick={(e, hash) => openCommitDetail(e, hash)}
                   onNodeClick={(r) => onOpenMindmapNode?.(r.workspaceId, r.mindmapId, r.nodeId)}
                   onManageNodes={() => setNodeDialogEntryId(entry.id)}
                 />
@@ -578,16 +343,6 @@ export function SessionView({
 
       {loading && <p className="muted session-loading">加载中…</p>}
       <div ref={sentinelRef} className="entry-sentinel" aria-hidden="true" />
-
-      {detailTarget && (
-        <CommitDetailModal
-          commit={detailData}
-          error={detailError}
-          repoPath={session?.repoPath}
-          onClose={closeCommitDetail}
-          onUnbind={() => void unbindFromDetail()}
-        />
-      )}
 
       {/* 联动（v1.1 P1）：条目「🔗 节点」→ 引用节点管理对话框 */}
       {nodeDialogEntryId != null && session?.workspaceId != null && (

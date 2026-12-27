@@ -258,9 +258,6 @@
 }
 
 .commit {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
   padding: 9px 10px;
   margin: 0 0 16px;
   background: var(--surface-2);
@@ -268,25 +265,64 @@
   border-radius: var(--r-panel);
 }
 
-.commit-label {
+.commit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.commit-badge-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+.commit-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.commit-time {
+  font: 11px/1.2 var(--mono);
   color: var(--ink-3);
   white-space: nowrap;
-  padding-top: 1px;
 }
 
-.commit b {
-  display: block;
-  font: 11px/1.3 var(--mono);
-  font-weight: 400;
-  color: var(--ink-2);
-}
-
-.commit span {
-  display: block;
-  font-size: 11px;
+.commit-clear {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
   color: var(--ink-3);
-  margin-top: 2px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.commit:hover .commit-clear,
+.commit:focus-within .commit-clear {
+  opacity: 1;
+}
+
+.commit-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.commit-message {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
   overflow-wrap: break-word;
 }
 

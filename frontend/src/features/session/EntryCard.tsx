@@ -1,19 +1,16 @@
 import { memo } from 'react'
 import { ENTRY_TYPE_LABELS, type Entry, type NodeRef } from '../../api/types'
 import { IconLink, IconNode, IconPencil, IconTrash } from '../../components/Icons'
-import { shortHash } from './gitTimeline'
 import { renderMarkdown } from './markdown'
 
 /**
- * 条目卡片展示态（memo 化）：Markdown 渲染（06 §9）+ 标签 + commit 徽标（点击查看详情，PRD C3.5）
- * + 引用节点 chips（v1.1 联动：点击跳转导图节点定位，PRD §5 条目引用节点）。
+ * 条目卡片展示态（memo 化）：Markdown 渲染（06 §9）+ 引用节点 chips（点击跳转导图节点定位）。
  */
 export const EntryCard = memo(function EntryCard({
   entry,
   nodes,
   onEdit,
   onDelete,
-  onCommitClick,
   onNodeClick,
   onManageNodes,
 }: {
@@ -21,7 +18,6 @@ export const EntryCard = memo(function EntryCard({
   nodes?: NodeRef[]
   onEdit: (entry: Entry) => void
   onDelete: (entry: Entry) => void
-  onCommitClick: (entry: Entry, hash: string) => void
   onNodeClick?: (ref: NodeRef) => void
   onManageNodes?: () => void
 }) {
@@ -50,15 +46,6 @@ export const EntryCard = memo(function EntryCard({
               <span className="entry-node-chip-text">
                 {r.mindmapName}：{r.nodeText || '（空白便签）'}
               </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {entry.commits && entry.commits.length > 0 && (
-        <div className="entry-commits">
-          {entry.commits.map((h) => (
-            <button key={h} className="commit-badge" title={`查看提交详情 ${h}`} onClick={() => onCommitClick(entry, h)}>
-              {shortHash(h)}
             </button>
           ))}
         </div>

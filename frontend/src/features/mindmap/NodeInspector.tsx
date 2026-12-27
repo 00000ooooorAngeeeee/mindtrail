@@ -4,7 +4,6 @@
 // - 已关联记录行悬停显现「×」可单条解除挂接；
 // - 底部操作栏：在地图中定位 / 样式（小浮层）/ ＋子节点 / 删除（根节点禁用）。
 import { useEffect, useRef, useState } from 'react'
-import { getCommitDetail, getSessionCommits } from '../../api/git'
 import { getNodeLinks } from '../../api/linkage'
 import { getSession } from '../../api/sessions'
 import { ENTRY_TYPE_LABELS, type Entry, type LinkedEntry } from '../../api/types'
@@ -13,6 +12,7 @@ import {
   IconCheck,
   IconClose,
   IconCrosshair,
+  IconGitCommit,
   IconLink,
   IconPalette,
   IconPlus,
@@ -22,9 +22,18 @@ import type { MindmapNode, MindmapNodeStyle } from './content'
 import { NODE_COLORS } from './nodeStyle'
 import { formatUpdatedAt, nodeDisplayText } from './nodeCard'
 import { previewLine } from '../linkage/linkage'
-import { firstLine, shortHash } from '../session/gitTimeline'
+import { parseBackendTime } from '../sidebar/commitTime'
 import { formatTime } from '../session/time'
 import './inspector.css'
+
+function formatCommitDisplayTime(raw: string): string {
+  const d = parseBackendTime(raw)
+  if (!d) return raw
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const now = new Date()
+  const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
+}
 
 export interface NodeInspectorProps {
   mindmapId: number
@@ -42,10 +51,10 @@ export interface NodeInspectorProps {
   linkVersion?: number
   /** 当前会话 id（内联「＋ 关联」勾选列表数据源）。 */
   sessionId?: number | null
-  /** 关联提交详情所需仓库路径（可选；缺省回退绑定记录自带的 repoPath）。 */
-  repoPath?: string | null
   /** 「在地图中定位」：编辑器选中并居中该节点。 */
   onLocate: () => void
+  /** 清除节点上的「已提交」标记。 */
+  onClearCommit?: () => void
   /** 外观（形状/颜色/加粗）应用到当前选中集。 */
   onUpdateStyles: (patch: Partial<MindmapNodeStyle>) => void
   /** 即点即改标题。 */
@@ -77,11 +86,6 @@ export interface NodeInspectorProps {
   quickRecordInputRef?: React.RefObject<HTMLInputElement>
 }
 
-interface LinkedCommitMeta {
-  hash: string
-  message: string
-}
-
 export function NodeInspector({
   mindmapId,
   mindmapName,
@@ -92,8 +96,8 @@ export function NodeInspector({
   linkCount,
   linkVersion = 0,
   sessionId = null,
-  repoPath = null,
   onLocate,
+  onClearCommit,
   onUpdateStyles,
   onUpdateText,
   onUpdateNote,
@@ -114,7 +118,6 @@ export function NodeInspector({
 }: NodeInspectorProps) {
   const nodeId = node?.id ?? null
   const [entries, setEntries] = useState<LinkedEntry[] | null>(null)
-  const [commit, setCommit] = useState<LinkedCommitMeta | null>(null)
 
   // 即点即改状态
   const [editingTitle, setEditingTitle] = useState(false)
@@ -191,39 +194,6 @@ export function NodeInspector({
       cancelled = true
     }
   }, [linkPickerOpen, sessionId, linkVersion])
-
-  // 关联提交（PRD C3.5 证据展示）：首个有绑定提交的挂接条目 → 提交详情 message；失败静默省略
-  useEffect(() => {
-    setCommit(null)
-    if (!entries || entries.length === 0) return
-    let cancelled = false
-    const run = async () => {
-      const bySession = new Map<number, number[]>()
-      for (const e of entries) {
-        const ids = bySession.get(e.sessionId) ?? []
-        ids.push(e.entryId)
-        bySession.set(e.sessionId, ids)
-      }
-      for (const [sid, entryIds] of bySession) {
-        try {
-          const bound = await getSessionCommits(sid)
-          const hit = bound.find((b) => entryIds.includes(b.entryId))
-          if (!hit) continue
-          const path = repoPath ?? hit.repoPath
-          if (!path) continue
-          const detail = await getCommitDetail(path, hit.commitHash)
-          if (!cancelled) setCommit({ hash: hit.commitHash, message: firstLine(detail.message) })
-          return
-        } catch {
-          // 单个会话/仓库读失败：继续尝试其它会话，全部失败则省略关联提交块
-        }
-      }
-    }
-    void run()
-    return () => {
-      cancelled = true
-    }
-  }, [entries, repoPath])
 
   if (!node) {
     return (
@@ -400,13 +370,33 @@ export function NodeInspector({
           </p>
         )}
 
-        {commit && (
+        {node.commit && node.commit.message.trim() !== '' && (
           <div className="commit">
-            <span className="commit-label">关联提交</span>
-            <div>
-              <b title={commit.hash}>{shortHash(commit.hash)}</b>
-              <span>{commit.message}</span>
+            <div className="commit-head">
+              <span className="commit-badge-label">
+                <IconGitCommit size={12} />
+                <span>已提交</span>
+              </span>
+              <span className="commit-head-right">
+                {node.commit.time && (
+                  <time className="commit-time" dateTime={node.commit.time} title={node.commit.time}>
+                    {formatCommitDisplayTime(node.commit.time)}
+                  </time>
+                )}
+                {onClearCommit && (
+                  <button
+                    type="button"
+                    className="commit-clear"
+                    title="清除提交标记"
+                    aria-label="清除提交标记"
+                    onClick={onClearCommit}
+                  >
+                    <IconClose size={11} />
+                  </button>
+                )}
+              </span>
             </div>
+            <p className="commit-message">{node.commit.message}</p>
           </div>
         )}
 

@@ -10,6 +10,12 @@ export interface MindmapNodeStyle {
   shape: NodeShape
 }
 
+/** 节点轻提交标记（仅记录关键提交消息与提交时间，替代重型 Git 面板）。 */
+export interface MindmapNodeCommit {
+  message: string
+  time: string
+}
+
 export interface MindmapNode {
   id: string
   text: string
@@ -27,6 +33,8 @@ export interface MindmapNode {
   draft?: boolean
   /** 节点来源标记（ai=通过 MCP 自动生长；缺省/user=人工创建）。 */
   source?: 'ai' | 'user'
+  /** 轻提交标记（画布显示图标+已提交，详情展示提交消息与提交时间）。 */
+  commit?: MindmapNodeCommit | null
 }
 
 export type MindmapEdgeType = 'parent-child' | 'free'
@@ -99,6 +107,9 @@ function normalize(raw: Partial<MindmapContent>): MindmapContent {
       sticky: n.sticky ?? false,
       ...(n.draft ? { draft: true } : {}),
       ...(n.source === 'ai' || n.source === 'user' ? { source: n.source } : {}),
+      ...(n.commit && typeof n.commit.message === 'string' && n.commit.message.trim() !== ''
+        ? { commit: { message: n.commit.message.trim(), time: typeof n.commit.time === 'string' ? n.commit.time.trim() : '' } }
+        : {}),
     }
   }
   return {
@@ -289,6 +300,27 @@ export function updateNodeNote(content: MindmapContent, id: string, note: string
   if (!node) return content
   if ((node.note ?? '') === note) return content
   return { ...content, nodes: { ...content.nodes, [id]: { ...node, note } } }
+}
+
+/** 更新节点轻提交标记（传 null 或空消息时清除；无变化返回原内容引用）。 */
+export function updateNodeCommit(
+  content: MindmapContent,
+  id: string,
+  commit: MindmapNodeCommit | null,
+): MindmapContent {
+  const node = content.nodes[id]
+  if (!node) return content
+  const nextCommit: MindmapNodeCommit | null =
+    commit && commit.message.trim() !== ''
+      ? { message: commit.message.trim(), time: (commit.time ?? '').trim() }
+      : null
+  const prev = node.commit ?? null
+  if (prev === null && nextCommit === null) return content
+  if (prev && nextCommit && prev.message === nextCommit.message && prev.time === nextCommit.time) return content
+  const nextNode: MindmapNode = { ...node }
+  if (nextCommit) nextNode.commit = nextCommit
+  else delete nextNode.commit
+  return { ...content, nodes: { ...content.nodes, [id]: nextNode } }
 }
 
 /** 更新节点标签列表（去空白、保序去重；无变化返回原内容引用，apply 跳过）。 */
@@ -494,6 +526,7 @@ export function mergeNodes(content: MindmapContent, sourceId: string, targetId: 
     text: nextText,
     ...(nextNote !== undefined ? { note: nextNote } : {}),
     tags: mergedTags,
+    ...(!target.commit && source.commit ? { commit: source.commit } : {}),
   }
   // 人工执行合并后，目标节点自动转正
   if (mergedTarget.draft) delete mergedTarget.draft

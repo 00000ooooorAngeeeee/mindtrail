@@ -21,6 +21,7 @@ import {
   serializeContent,
   toggleCollapse,
   updateEdgeLabel,
+  updateNodeCommit,
   updateNodeNote,
   updateNodesStyle,
   updateNodeTags,
@@ -394,5 +395,22 @@ describe('AI 草稿新枝：draft / source / 转正纯函数', () => {
     expect(reparentNode(c, 'n3', 'n2').nodes.n3.draft).toBeUndefined()
     expect(reorderSibling(c, 'n3', 'n2', 'before').nodes.n3.draft).toBeUndefined()
     expect(mergeNodes(c, 'n2', 'n3').nodes.n3.draft).toBeUndefined()
+  })
+
+  it('节点轻提交标记 commit 支持解析、更新、合并继承与清除', () => {
+    let c = defaultContent()
+    c = addChild(c, 'n1', '托盘常驻') // n2
+    c = addChild(c, 'n1', '系统设置') // n3
+    c = updateNodeCommit(c, 'n2', { message: 'feat(desktop): 新增系统托盘', time: '2026-12-26T14:49:00' })
+    expect(c.nodes.n2.commit).toEqual({ message: 'feat(desktop): 新增系统托盘', time: '2026-12-26T14:49:00' })
+
+    const parsed = parseContent(JSON.stringify(c))
+    expect(parsed.nodes.n2.commit).toEqual({ message: 'feat(desktop): 新增系统托盘', time: '2026-12-26T14:49:00' })
+
+    const merged = mergeNodes(c, 'n2', 'n3')
+    expect(merged.nodes.n3.commit).toEqual({ message: 'feat(desktop): 新增系统托盘', time: '2026-12-26T14:49:00' })
+
+    const cleared = updateNodeCommit(merged, 'n3', null)
+    expect(cleared.nodes.n3.commit).toBeUndefined()
   })
 })

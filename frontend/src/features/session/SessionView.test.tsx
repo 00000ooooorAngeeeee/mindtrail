@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SessionView } from './SessionView'
 import { exportSessionMarkdown, getSession, updateSession } from '../../api/sessions'
 import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
-import { bindCommits, getCommitDetail, getCommitDiff, getCommits, getSessionCommits, unbindCommit } from '../../api/git'
 import { MockIntersectionObserver } from '../../test/intersectionObserver'
-import { gitSuggestKey } from './gitTimeline'
-import type { Entry, GitCommit, Session } from '../../api/types'
+import type { Entry, Session } from '../../api/types'
 
 vi.mock('../../api/sessions', () => ({
   getSession: vi.fn(),
@@ -18,14 +16,6 @@ vi.mock('../../api/entries', () => ({
   updateEntry: vi.fn(),
   deleteEntry: vi.fn(),
 }))
-vi.mock('../../api/git', () => ({
-  getCommits: vi.fn(),
-  getSessionCommits: vi.fn(),
-  bindCommits: vi.fn(),
-  unbindCommit: vi.fn(),
-  getCommitDetail: vi.fn(),
-  getCommitDiff: vi.fn(),
-}))
 
 const getMock = vi.mocked(getSession)
 const updateSessionMock = vi.mocked(updateSession)
@@ -33,15 +23,6 @@ const exportMock = vi.mocked(exportSessionMarkdown)
 const addEntryMock = vi.mocked(addEntry)
 const updateEntryMock = vi.mocked(updateEntry)
 const deleteEntryMock = vi.mocked(deleteEntry)
-const getCommitsMock = vi.mocked(getCommits)
-const getSessionCommitsMock = vi.mocked(getSessionCommits)
-const bindMock = vi.mocked(bindCommits)
-const unbindMock = vi.mocked(unbindCommit)
-const detailMock = vi.mocked(getCommitDetail)
-const diffMock = vi.mocked(getCommitDiff)
-
-const H1 = '1'.repeat(40)
-const H2 = '2'.repeat(40)
 
 const activeSession = (): Session => ({
   id: 1,
@@ -57,21 +38,6 @@ const activeSession = (): Session => ({
   ],
 })
 
-/** 带仓库的会话（触发 Git 轮询与面板）。 */
-const gitSession = (): Session => ({
-  ...activeSession(),
-  repoPath: 'D:/repo',
-  startHead: 'a'.repeat(40),
-})
-
-const commit = (hash: string, message: string, files = ['a.txt']): GitCommit => ({
-  hash,
-  author: '验证者',
-  time: '2025-06-01T09:30:00',
-  message,
-  files,
-})
-
 describe('SessionView 会话详情页（时间线条目）', () => {
   beforeEach(() => {
     getMock.mockReset()
@@ -79,24 +45,10 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     addEntryMock.mockReset()
     updateEntryMock.mockReset()
     deleteEntryMock.mockReset()
-    getCommitsMock.mockReset()
-    getSessionCommitsMock.mockReset()
-    bindMock.mockReset()
-    unbindMock.mockReset()
     MockIntersectionObserver.reset()
     localStorage.clear()
     getMock.mockResolvedValue(activeSession())
-    getCommitsMock.mockResolvedValue([])
-    getSessionCommitsMock.mockResolvedValue([])
-    detailMock.mockReset()
-    diffMock.mockReset()
-    diffMock.mockResolvedValue({ hash: H1, files: [], truncated: false }) // 弹层 diff 预览默认空（既有用例不关心）
     exportMock.mockReset()
-  })
-
-  afterEach(() => {
-    // 假定时器测试失败时防止污染后续用例（07 §6 轮询用例使用）
-    vi.useRealTimers()
   })
 
   it('渲染状态徽标、工具条与时间线条目（页内标题/返回按钮已移除，由 App 工作区头承担）', async () => {
@@ -262,150 +214,22 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     expect(screen.queryByLabelText('记录内容')).not.toBeInTheDocument()
   })
 
-  // ---------- Git 绑定（07 §6 任务三） ----------
+  it('不再渲染重型 Git 时间线面板与 commit 徽标', async () => {
+    const s: Session = {
+      ...activeSession(),
+      repoPath: 'D:/repo',
+      entries: [
+        ...(activeSession().entries ?? []),
+        { id: 13, sessionId: 1, seq: 3, type: 'artifact', contentMd: '构建产物 13', tags: [], commits: ['1'.repeat(40)], createdAt: '2025-06-01T09:20:00' },
+      ],
+    }
+    getMock.mockResolvedValue(s)
+    render(<SessionView sessionId={1} />)
+    await screen.findByText('构建产物 13')
 
-  it('无仓库会话：不请求 Git 接口也不渲染面板', async () => {
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('记录中')
-
-    expect(getCommitsMock).not.toHaveBeenCalled()
-    expect(getSessionCommitsMock).not.toHaveBeenCalled()
     expect(screen.queryByText(/Git 时间线/)).not.toBeInTheDocument()
-  })
-
-  it('Git 面板：展示提交（短 hash/信息/时间/作者/文件数）与绑定状态', async () => {
-    getMock.mockResolvedValue(gitSession())
-    getCommitsMock.mockResolvedValueOnce([commit(H1, 'feat: 第一个提交', ['a.txt', 'b.txt']), commit(H2, 'feat: 第二个提交')])
-    getSessionCommitsMock.mockResolvedValueOnce([{ entryId: 11, commitHash: H1, repoPath: 'D:/repo' }])
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('记录中')
-
-    fireEvent.click(screen.getByText(/Git 时间线（2 个提交 · 1 未绑定）/))
-
-    expect(await screen.findByText(H1.slice(0, 7))).toBeInTheDocument()
-    expect(screen.getByText('feat: 第一个提交')).toBeInTheDocument()
-    expect(screen.getByText(/2 文件/)).toBeInTheDocument()
-    expect(screen.getByText('已绑定 #1')).toBeInTheDocument()
-    expect(screen.getByText('feat: 第二个提交')).toBeInTheDocument()
-  })
-
-  it('Git 面板空态：无提交显示空态引导（PRD C3.6 + 03 §7.2）', async () => {
-    getMock.mockResolvedValue(gitSession())
-    getCommitsMock.mockResolvedValueOnce([])
-    getSessionCommitsMock.mockResolvedValueOnce([])
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('记录中')
-
-    fireEvent.click(screen.getByText(/Git 时间线（0 个提交）/))
-
-    expect(await screen.findByText(/尚未检测到提交，先关联仓库或完成一次 git commit/)).toBeInTheDocument()
-  })
-
-  it('5s 轮询发现新提交 → 建议卡片 → 一键绑定到最近条目并显示徽标', async () => {
-    // shouldAdvanceTime 让假定时钟与真实时间 1:1 推进（RTL waitFor 可用），5s 间隔在约 5s 真实时间后触发，
-    // 同时验证 07 §6 验收「新提交 ≤10s 内进入未绑定缓冲」的计时路径。
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    // 模拟后端绑定生效：初始 H1 已绑定到条目 11，绑定后 H2 进入绑定表 → 后续轮询不再弹建议
-    const boundRows = [{ entryId: 11, commitHash: H1, repoPath: 'D:/repo' }]
-    getMock.mockResolvedValue(gitSession())
-    getCommitsMock
-      .mockResolvedValueOnce([commit(H1, 'feat: 已有提交')])
-      .mockResolvedValue([commit(H2, 'feat: 新提交'), commit(H1, 'feat: 已有提交')])
-    getSessionCommitsMock.mockImplementation(async () => [...boundRows])
-    bindMock.mockImplementation(async (_id, hashes) => {
-      for (const h of hashes) boundRows.push({ entryId: 12, commitHash: h, repoPath: 'D:/repo' })
-      return [...hashes]
-    })
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('记录中')
     expect(screen.queryByText(/检测到新提交/)).not.toBeInTheDocument()
-
-    // 新提交经 5s 轮询进入未绑定缓冲 → 建议卡片出现（PRD C3.2）
-    await waitFor(() => expect(screen.queryAllByText(/检测到新提交/).length).toBeGreaterThan(0), { timeout: 7000 })
-
-    fireEvent.click(screen.getByText('绑定到最近条目'))
-
-    await waitFor(() => expect(bindMock).toHaveBeenCalledWith(12, [H2]))
-    await waitFor(() => expect(screen.queryAllByText(/检测到新提交/).length).toBe(0))
-    expect(screen.getByTitle(`查看提交详情 ${H2}`)).toHaveTextContent(H2.slice(0, 7))
-
-    // 绑定生效后继续轮询：不再重复弹出建议
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10000)
-    })
-    expect(screen.queryAllByText(/检测到新提交/).length).toBe(0)
-    vi.useRealTimers()
-  }, 15000)
-
-  it('忽略建议：标记已见并持久化（同会话最多 3 次提醒配额见纯函数单测）', async () => {
-    getMock.mockResolvedValue(gitSession())
-    getCommitsMock.mockResolvedValue([commit(H1, 'feat: 提交')])
-    getSessionCommitsMock.mockResolvedValue([])
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('记录中')
-    await waitFor(() => expect(screen.queryAllByText(/检测到新提交/).length).toBeGreaterThan(0))
-
-    fireEvent.click(screen.getByText('忽略'))
-
-    await waitFor(() => expect(screen.queryAllByText(/检测到新提交/).length).toBe(0))
-    const state = JSON.parse(localStorage.getItem(gitSuggestKey(1)) ?? '{}') as { dismissed: number; seenHashes: string[] }
-    expect(state.dismissed).toBe(1)
-    expect(state.seenHashes).toContain(H1)
-  })
-
-  it('条目 commit 徽标：展示短 hash，点击打开详情弹层（缓存优先）并支持解绑', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const s = gitSession()
-    s.entries = [
-      ...(s.entries ?? []),
-      { id: 13, sessionId: 1, seq: 3, type: 'artifact', contentMd: '构建产物 13', tags: [], commits: [H1], createdAt: '2025-06-01T09:20:00' },
-    ]
-    getMock.mockResolvedValue(s)
-    // 提交在 Git 面板缓存中 → 弹层直接展示，不再调详情接口
-    getCommitsMock.mockResolvedValue([
-      commit(H1, 'feat: 缓存提交\n\n正文第二行', ['a.txt', 'b.txt']),
-    ])
-    getSessionCommitsMock.mockResolvedValue([{ entryId: 13, commitHash: H1, repoPath: 'D:/repo' }])
-    unbindMock.mockResolvedValue(undefined)
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('构建产物 13')
-
-    const badge = screen.getByTitle(`查看提交详情 ${H1}`)
-    expect(badge).toHaveTextContent(H1.slice(0, 7))
-    fireEvent.click(badge)
-
-    const dialog = await screen.findByRole('dialog', { name: '提交详情' })
-    expect(within(dialog).getByText(H1)).toBeInTheDocument()
-    expect(within(dialog).getByText(/验证者/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/feat: 缓存提交/)).toBeInTheDocument()
-    expect(within(dialog).getByText('（2）')).toBeInTheDocument() // 变更文件数
-    expect(within(dialog).getByText('a.txt')).toBeInTheDocument()
-    expect(detailMock).not.toHaveBeenCalled() // 缓存命中
-
-    fireEvent.click(within(dialog).getByText('解绑'))
-
-    await waitFor(() => expect(unbindMock).toHaveBeenCalledWith(13, H1))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.queryByTitle(`查看提交详情 ${H1}`)).not.toBeInTheDocument()
-  })
-
-  it('commit 详情弹层：缓存未命中时走详情接口（绑定提交超出面板 50 条窗口）', async () => {
-    const s = gitSession()
-    s.entries = [
-      ...(s.entries ?? []),
-      { id: 13, sessionId: 1, seq: 3, type: 'artifact', contentMd: '构建产物 13', tags: [], commits: [H1], createdAt: '2025-06-01T09:20:00' },
-    ]
-    getMock.mockResolvedValue(s)
-    detailMock.mockResolvedValue(commit(H1, 'feat: 历史提交', ['old.txt']))
-    render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('构建产物 13')
-
-    fireEvent.click(screen.getByTitle(`查看提交详情 ${H1}`))
-
-    const dialog = await screen.findByRole('dialog', { name: '提交详情' })
-    await waitFor(() => expect(detailMock).toHaveBeenCalledWith('D:/repo', H1))
-    expect(await within(dialog).findByText(/feat: 历史提交/)).toBeInTheDocument()
-    expect(within(dialog).getByText('old.txt')).toBeInTheDocument()
+    expect(document.querySelector('.commit-badge')).toBeNull()
   })
 
   it('条目卡片 Markdown 渲染：粗体/列表/代码块（06 §9）', async () => {

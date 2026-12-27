@@ -18,8 +18,8 @@ function createMockClient(overrides = {}) {
       mindmapName: '主图',
       draftCount: 1,
       outline: [
-        { id: 'n1', parentId: null, text: '思迹', note: '根', depth: 1, childCount: 1, linkCount: 0, draft: false },
-        { id: 'n2', parentId: 'n1', text: '自动记录', note: 'MCP', depth: 2, childCount: 0, linkCount: 2, draft: true },
+        { id: 'n1', parentId: null, text: '思迹', note: '根', depth: 1, childCount: 1, linkCount: 0, draft: false, committed: false },
+        { id: 'n2', parentId: 'n1', text: '自动记录', note: 'MCP', depth: 2, childCount: 0, linkCount: 2, draft: true, committed: true },
       ],
       activeSessionId: 5,
       activeSessionTitle: 'AI 协作记录',
@@ -36,6 +36,8 @@ function createMockClient(overrides = {}) {
       mindmapId: 10,
       nodeId: body.nodeId || null,
       noteUpdated: Boolean(body.updateNodeNote),
+      nodeLinkCount: body.nodeId ? 3 : 0,
+      nodeCommitUpdated: Boolean(body.commitHash || body.commitMessage),
       commitBound: body.commitHash === 'HEAD',
       commitNote: null,
     }),
@@ -46,6 +48,9 @@ function createMockClient(overrides = {}) {
       depth: 3,
       siblingCount: 1,
       draft: true,
+      committed: Boolean(body.commitHash || body.commitMessage),
+      entryId: body.initialSummary ? 101 : null,
+      entrySeq: body.initialSummary ? 5 : null,
     }),
     search: async () => ({
       mindmaps: [{ workspaceName: '思迹', name: '主图', nodeId: 'n2', snippet: '自动记录' }],
@@ -105,6 +110,7 @@ test('各工具正常返回结构化 Markdown 摘要', async () => {
 
     const ctx = await mcpClient.callTool({ name: 'trailmind_get_context', arguments: { repoPath: 'E:/mindtrail' } })
     assert.match(ctx.content[0].text, /AI新枝/)
+    assert.match(ctx.content[0].text, /已提交/)
     assert.match(ctx.content[0].text, /启用单一画布/)
 
     const log = await mcpClient.callTool({
@@ -120,7 +126,23 @@ test('各工具正常返回结构化 Markdown 摘要', async () => {
     })
     assert.equal(log.isError, undefined)
     assert.match(log.content[0].text, /已挂接节点 n2 并刷新摘句/)
-    assert.match(log.content[0].text, /已绑定 Git 提交/)
+    assert.match(log.content[0].text, /已标记节点已提交/)
+    assert.match(log.content[0].text, /已有 3 条记录/)
+
+    const sprout = await mcpClient.callTool({
+      name: 'trailmind_sprout_node',
+      arguments: {
+        mindmapId: 10,
+        parentId: 'n1',
+        title: '系统托盘',
+        initialKind: 'progress',
+        initialSummary: '新增托盘常驻',
+        commitHash: 'HEAD',
+      },
+    })
+    assert.equal(sprout.isError, undefined)
+    assert.match(sprout.content[0].text, /已标记已提交/)
+    assert.match(sprout.content[0].text, /首条记录 #5/)
 
     const search = await mcpClient.callTool({ name: 'trailmind_search', arguments: { q: '自动' } })
     assert.match(search.content[0].text, /导图命中/)

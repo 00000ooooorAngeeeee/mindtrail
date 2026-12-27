@@ -1,8 +1,8 @@
-// 紧凑工作区头：面包屑 + 导图/会话切换浮层 + Git 仓库提交浮层 + 视图级操作。
+// 紧凑工作区头：面包屑 + 导图/会话切换浮层 + 视图级操作。
 // 搜索已上移至侧栏顶部图标行，顶部右侧不再重复放置搜索按钮。
 import { useEffect, useRef, useState } from 'react'
-import type { GitCommit, Mindmap, Session, Workspace } from '../api/types'
-import { commitFirstLine, formatCommitTime, formatSessionDate } from '../features/sidebar/commitTime'
+import type { Mindmap, Session, Workspace } from '../api/types'
+import { formatSessionDate } from '../features/sidebar/commitTime'
 import { focusLeftEditor } from '../utils/renameBlur'
 import {
   IconCheck,
@@ -29,11 +29,7 @@ export interface WorkspaceHeaderProps {
   meta: string | null
   onNewNode?: () => void
   onNewMindmap?: () => void
-  repoPath?: string | null
-  repoBranch?: string | null
-  /** 最近提交（用于顶栏分支浮层展示） */
-  commits?: GitCommit[]
-  /** 浮层底部跳转「时间线」查看完整提交 */
+  /** 跳转「时间线」 */
   onOpenTimeline?: () => void
   /** 顶部 `[ 画布 | 时间线 ]` 切换或点击面包屑项目名返回画布 */
   onOpenCanvas?: () => void
@@ -70,9 +66,6 @@ export function WorkspaceHeader({
   meta,
   onNewNode,
   onNewMindmap,
-  repoPath,
-  repoBranch,
-  commits = [],
   onOpenTimeline,
   onOpenCanvas,
   onCloseSession,
@@ -97,7 +90,6 @@ export function WorkspaceHeader({
   const hasBreadcrumbSwitcher = Boolean(workspace) && (isMindmap || isSession)
 
   const [openMenu, setOpenMenu] = useState<SwitcherKind>(null)
-  const [repoOpen, setRepoOpen] = useState(false)
   const [newName, setNewName] = useState('')
   const [editing, setEditing] = useState<EditingItem>(null)
   const [draft, setDraft] = useState('')
@@ -105,13 +97,11 @@ export function WorkspaceHeader({
   const [submitting, setSubmitting] = useState(false)
 
   const switcherRef = useRef<HTMLDivElement | null>(null)
-  const repoRef = useRef<HTMLDivElement | null>(null)
   const createInputRef = useRef<HTMLInputElement | null>(null)
 
   // 切换工作区或视图时关闭浮层并重置草稿
   useEffect(() => {
     setOpenMenu(null)
-    setRepoOpen(false)
     setEditing(null)
     setNewName('')
     setMenuError(null)
@@ -120,7 +110,6 @@ export function WorkspaceHeader({
   // 外部信号：打开对应浮层并聚焦新建输入框
   useEffect(() => {
     if (!switcherSignal) return
-    setRepoOpen(false)
     setOpenMenu(switcherSignal.kind)
     setEditing(null)
     setMenuError(null)
@@ -128,26 +117,20 @@ export function WorkspaceHeader({
     return () => window.clearTimeout(timer)
   }, [switcherSignal])
 
-  // Escape 与点击外部关闭浮层（切换器 / Git 仓库浮层）
+  // Escape 与点击外部关闭浮层
   useEffect(() => {
-    if (!openMenu && !repoOpen) return
+    if (!openMenu) return
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node
-      if (openMenu && switcherRef.current && !switcherRef.current.contains(target)) {
+      if (switcherRef.current && !switcherRef.current.contains(target)) {
         setOpenMenu(null)
         setEditing(null)
-      }
-      if (repoOpen && repoRef.current && !repoRef.current.contains(target)) {
-        setRepoOpen(false)
       }
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (editing) setEditing(null)
-        else {
-          setOpenMenu(null)
-          setRepoOpen(false)
-        }
+        else setOpenMenu(null)
       }
     }
     // 捕获阶段监听：防止 React Flow 底层 d3-zoom 在画布 mousedown 上调用 stopImmediatePropagation 阻断外部点击收起
@@ -157,7 +140,7 @@ export function WorkspaceHeader({
       document.removeEventListener('mousedown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [openMenu, repoOpen, editing])
+  }, [openMenu, editing])
 
   const submitCreate = async () => {
     const trimmed = newName.trim()
@@ -446,7 +429,6 @@ export function WorkspaceHeader({
                 aria-expanded={openMenu === (isMindmap ? 'mindmap' : 'session')}
                 onClick={() => {
                   const target: SwitcherKind = isMindmap ? 'mindmap' : 'session'
-                  setRepoOpen(false)
                   setOpenMenu((cur) => (cur === target ? null : target))
                   setEditing(null)
                   setMenuError(null)
@@ -477,64 +459,6 @@ export function WorkspaceHeader({
           >
             详情
           </button>
-        )}
-        {repoPath && (
-          <div className="repo-popover-anchor" ref={repoRef}>
-            <button
-              className="chip"
-              id="repoBtn"
-              type="button"
-              title={repoPath}
-              aria-haspopup="dialog"
-              aria-expanded={repoOpen}
-              onClick={() => {
-                setOpenMenu(null)
-                setRepoOpen((v) => !v)
-              }}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M5 3v8a2 2 0 0 0 2 2h4" />
-                <circle cx="5" cy="3" r="1.4" />
-                <circle cx="12" cy="13" r="1.4" />
-              </svg>
-              <span>{repoBranch ?? '仓库'}</span>
-            </button>
-            {repoOpen && (
-              <div className="repo-popover" role="dialog" aria-label="仓库与最近提交">
-                <div className="repo-popover-head">
-                  <b>{repoBranch ?? '当前仓库'}</b>
-                  <span className="repo-popover-count">{commits.length} 条近期提交</span>
-                </div>
-                <div className="repo-popover-path" title={repoPath}>
-                  {repoPath}
-                </div>
-                <ul className="repo-popover-list">
-                  {commits.slice(0, 5).map((c) => (
-                    <li key={c.hash} title={`${c.hash}\n${c.message}`}>
-                      <code className="h">{c.hash.slice(0, 7)}</code>
-                      <span className="m">{commitFirstLine(c.message)}</span>
-                      <span className="t">{formatCommitTime(c.time)}</span>
-                    </li>
-                  ))}
-                  {commits.length === 0 && <li className="repo-popover-empty">暂无最近提交</li>}
-                </ul>
-                {onOpenTimeline && (
-                  <div className="repo-popover-foot">
-                    <button
-                      type="button"
-                      className="repo-popover-link"
-                      onClick={() => {
-                        setRepoOpen(false)
-                        onOpenTimeline()
-                      }}
-                    >
-                      在时间线中查看完整提交 →
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
         )}
         {view === 'mindmap' && (
           <button className="primary" id="addNodeBtn" type="button" onClick={onNewNode}>

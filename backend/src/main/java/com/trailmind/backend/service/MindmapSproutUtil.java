@@ -22,16 +22,16 @@ import java.util.regex.Pattern;
 /**
  * 导图受控生长、极简大纲构建与只读修剪分析纯函数（无 Spring 依赖，便于单测）。
  * 硬闸门：
- * - 最大深度 4 层（根=1 → 种子=2 → 模块=3 → 子能力=4），禁止继续细分
- * - 单父最多 8 个子节点，禁止平铺碎节点
+ * - 最大深度 5 层（根=1 → 主题=2 → 模块=3 → 子能力=4 → 细节=5），禁止继续细分
+ * - 单父最多 12 个子节点，禁止无节制平铺碎节点
  * - 标题 ≤40 字符、摘句 ≤120 字符、标签 ≤5 个
  * - 新节点统一打上 draft=true 与 source="ai"，落在父节点右侧无重叠空位
  */
 public final class MindmapSproutUtil {
 
-    public static final int MAX_DEPTH = 4;
-    public static final int MAX_CHILDREN_PER_PARENT = 8;
-    public static final int CROWDED_CHILD_THRESHOLD = 6;
+    public static final int MAX_DEPTH = 5;
+    public static final int MAX_CHILDREN_PER_PARENT = 12;
+    public static final int CROWDED_CHILD_THRESHOLD = 10;
     public static final int MAX_TITLE_LEN = 40;
     public static final int MAX_NOTE_LEN = 120;
     public static final int MAX_TAGS = 5;
@@ -44,9 +44,15 @@ public final class MindmapSproutUtil {
     private MindmapSproutUtil() {
     }
 
-    /** 在指定父节点下受控生长一个 AI 草稿新枝（draft=true, source="ai"）。 */
+    /** 在指定父节点下受控生长一个 AI 草稿新枝（draft=true, source="ai"），兼容无 commit 重载。 */
     public static SproutResult sproutNode(String contentJson, String parentId, String title, String note,
                                           List<String> tags) {
+        return sproutNode(contentJson, parentId, title, note, tags, null);
+    }
+
+    /** 在指定父节点下受控生长一个 AI 草稿新枝（可选附带轻提交标记 commit）。 */
+    public static SproutResult sproutNode(String contentJson, String parentId, String title, String note,
+                                          List<String> tags, NodeCommit commit) {
         ObjectNode root = parseObject(contentJson);
         ObjectNode nodes = requireNodesObject(root);
         if (parentId == null || parentId.isBlank() || !nodes.has(parentId)) {
@@ -60,12 +66,12 @@ public final class MindmapSproutUtil {
         int parentDepth = depthOf(nodes, parentId);
         int newDepth = parentDepth + 1;
         if (newDepth > MAX_DEPTH) {
-            throw new BadRequestException("已达到导图最大深度（4层），请将该内容挂到上层节点的关联记录中，不要继续细分节点");
+            throw new BadRequestException("已达到导图最大深度（5层），请将该内容挂到上层节点的关联记录中，不要继续细分节点");
         }
 
         List<String> existingChildren = orderedChildren(nodes, parentId);
         if (existingChildren.size() >= MAX_CHILDREN_PER_PARENT) {
-            throw new BadRequestException("父节点下已有8个子节点，请复用已有节点或先归并旧节点，不要继续平铺碎节点");
+            throw new BadRequestException("父节点下已有12个子节点，请复用已有节点或先归并旧节点，不要继续平铺碎节点");
         }
 
         Map<String, Point> effectivePositions = computeEffectivePositions(root, nodes);
@@ -115,6 +121,7 @@ public final class MindmapSproutUtil {
         newNode.put("sticky", false);
         newNode.put("draft", true);
         newNode.put("source", "ai");
+        writeCommitField(newNode, commit);
 
         nodes.set(newId, newNode);
         try {
@@ -140,6 +147,33 @@ public final class MindmapSproutUtil {
         } catch (Exception e) {
             throw new BadRequestException("序列化导图失败");
         }
+    }
+
+    /** 更新节点轻提交标记（commit == null 或 message 为空时清除该字段）。 */
+    public static String updateNodeCommit(String contentJson, String nodeId, NodeCommit commit) {
+        ObjectNode root = parseObject(contentJson);
+        ObjectNode nodes = requireNodesObject(root);
+        JsonNode target = nodes.get(nodeId);
+        if (target == null || !target.isObject()) {
+            throw new BadRequestException("节点不存在：" + nodeId);
+        }
+        writeCommitField((ObjectNode) target, commit);
+        try {
+            return MAPPER.writeValueAsString(root);
+        } catch (Exception e) {
+            throw new BadRequestException("序列化导图失败");
+        }
+    }
+
+    private static void writeCommitField(ObjectNode node, NodeCommit commit) {
+        if (commit == null || commit.message() == null || commit.message().isBlank()) {
+            node.remove("commit");
+            return;
+        }
+        ObjectNode c = MAPPER.createObjectNode();
+        c.put("message", commit.message().trim());
+        c.put("time", commit.time() == null ? "" : commit.time().trim());
+        node.set("commit", c);
     }
 
     /** 按显式 order 稳定 DFS 构建极简导图大纲，供新会话 Agent 快速掌握全局。 */
@@ -210,6 +244,8 @@ public final class MindmapSproutUtil {
         }
         String parentId = n.path("parentId").isTextual() ? n.path("parentId").textValue() : null;
         int linkCount = links.getOrDefault(id, List.of()).size();
+        boolean committed = n.path("commit").isObject()
+                && !n.path("commit").path("message").asText("").isBlank();
         out.add(new OutlineNode(
                 id,
                 parentId,
@@ -219,6 +255,7 @@ public final class MindmapSproutUtil {
                 kids.size(),
                 linkCount,
                 n.path("draft").asBoolean(false),
+                committed,
                 tags));
         for (String cid : kids) {
             dfsOutline(nodes, cid, depth + 1, links, visited, out);
@@ -423,11 +460,14 @@ public final class MindmapSproutUtil {
     private record Point(double x, double y) {
     }
 
+    public record NodeCommit(String message, String time) {
+    }
+
     public record SproutResult(String nodeId, String contentJson, int depth, int siblingCount) {
     }
 
     public record OutlineNode(String id, String parentId, String text, String note, int depth,
-                              int childCount, int linkCount, boolean draft, List<String> tags) {
+                              int childCount, int linkCount, boolean draft, boolean committed, List<String> tags) {
     }
 
     public record PruneReport(int totalNodes, int draftCount, List<OutlineNode> crowdedParents,

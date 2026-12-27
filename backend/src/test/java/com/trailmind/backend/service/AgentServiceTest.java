@@ -7,6 +7,7 @@ import com.trailmind.backend.entity.Mindmap;
 import com.trailmind.backend.entity.Session;
 import com.trailmind.backend.entity.Workspace;
 import com.trailmind.backend.git.GitHeadReader;
+import com.trailmind.backend.git.GitRepoService;
 import com.trailmind.backend.repository.WorkspaceMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,6 +49,8 @@ class AgentServiceTest {
     private NodeEntryService nodeEntryService;
     @Mock
     private GitHeadReader gitHeadReader;
+    @Mock
+    private GitRepoService gitRepoService;
 
     @InjectMocks
     private AgentService service;
@@ -75,9 +78,9 @@ class AgentServiceTest {
     @Test
     void logMilestone_rejects_oversized_summary_or_detail() {
         assertThrows(BadRequestException.class, () -> service.logMilestone(
-                new AgentService.AgentMilestoneRequest(1L, null, null, "decision", "a".repeat(41), "", null, null, null, null, List.of())));
+                new AgentService.AgentMilestoneRequest(1L, null, null, "decision", "a".repeat(41), "", null, null, null, null, null, null, List.of())));
         assertThrows(BadRequestException.class, () -> service.logMilestone(
-                new AgentService.AgentMilestoneRequest(1L, null, null, "decision", "短结论", "b".repeat(261), null, null, null, null, List.of())));
+                new AgentService.AgentMilestoneRequest(1L, null, null, "decision", "短结论", "b".repeat(261), null, null, null, null, null, null, List.of())));
     }
 
     @Test
@@ -113,14 +116,52 @@ class AgentServiceTest {
 
         AgentService.AgentMilestoneResult result = service.logMilestone(
                 new AgentService.AgentMilestoneRequest(
-                        10L, null, null, "pitfall", "修复空指针", "检查父节点为空", "n1", null, "已修复空指针", "HEAD", List.of("坑")));
+                        10L, null, null, "pitfall", "修复空指针", "检查父节点为空", "n1", null, "已修复空指针", "HEAD", null, null, List.of("坑")));
 
         assertEquals(20L, result.sessionId());
         assertEquals("error", result.type());
         assertFalse(result.commitBound());
         assertTrue(result.noteUpdated());
+        assertEquals(2, result.nodeLinkCount());
+        assertFalse(result.nodeCommitUpdated());
         verify(nodeEntryService).replaceNodeLinks(40L, "n1", List.of(9L, 30L));
         verify(mindmapService).save(eq(40L), anyString(), isNull());
+    }
+
+    @Test
+    void sproutNode_creates_committed_node_with_initial_entry() {
+        Workspace w = ws(10L, "思迹", "E:/repo");
+        Session active = new Session();
+        active.setId(20L);
+        active.setWorkspaceId(10L);
+        active.setStatus("active");
+        active.setRepoPath("E:/repo");
+
+        Entry saved = new Entry();
+        saved.setId(55L);
+        saved.setSeq(4);
+        saved.setType("artifact");
+
+        Mindmap mm = new Mindmap();
+        mm.setId(40L);
+        mm.setWorkspaceId(10L);
+        mm.setContentJson(MindmapContentUtil.defaultContentJson());
+
+        when(mindmapService.get(40L)).thenReturn(mm);
+        when(workspaceMapper.selectById(10L)).thenReturn(w);
+        when(sessionService.list(10L)).thenReturn(List.of(active));
+        when(entryService.add(eq(20L), eq("artifact"), eq("**完成托盘**"), eq(List.of()), eq(List.of()))).thenReturn(saved);
+
+        AgentService.SproutNodeResult r = service.sproutNode(40L, new AgentService.SproutNodeRequest(
+                "n1", "系统托盘", "托盘常驻", List.of(), null,
+                "feat(desktop): 新增系统托盘\n\n详情", "2026-12-26T14:49:00",
+                "progress", "完成托盘", ""));
+
+        assertTrue(r.committed());
+        assertEquals(55L, r.entryId());
+        assertEquals(4, r.entrySeq());
+        verify(mindmapService).save(eq(40L), anyString(), isNull());
+        verify(nodeEntryService).replaceNodeLinks(40L, r.nodeId(), List.of(55L));
     }
 
     @Test

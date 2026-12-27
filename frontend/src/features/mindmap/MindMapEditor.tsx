@@ -103,7 +103,6 @@ export interface MindMapEditorProps {
   onOpenSession?: (sessionId: number) => void
   onStartSession?: () => void
   onViewState?: (s: MindMapViewState) => void
-  repoPath?: string | null
   onQuickRecord?: (input: QuickRecordInput) => Promise<QuickRecordResult>
   quickRecordDisabledReason?: string | null
   quickRecordInputRef?: React.RefObject<HTMLInputElement>
@@ -243,6 +242,7 @@ function buildNodes(
         style: n.style,
         sticky: n.sticky,
         draft: Boolean(n.draft),
+        commit: n.commit ?? null,
         isRoot: id === content.rootNodeId,
         hasChildren: (childCount.get(id) ?? 0) > 0,
         childCount: childCount.get(id) ?? 0,
@@ -323,7 +323,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     onOpenSession,
     onStartSession,
     onViewState,
-    repoPath = null,
     onQuickRecord,
     quickRecordDisabledReason = null,
     quickRecordInputRef,
@@ -338,6 +337,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
   const addSibling = useMindmapStore((s) => s.addSibling)
   const updateText = useMindmapStore((s) => s.updateText)
   const updateNote = useMindmapStore((s) => s.updateNote)
+  const updateCommit = useMindmapStore((s) => s.updateCommit)
   const updateStyles = useMindmapStore((s) => s.updateStyles)
   const deleteNodes = useMindmapStore((s) => s.deleteNodes)
   const reparentNode = useMindmapStore((s) => s.reparentNode)
@@ -1597,9 +1597,11 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
             linkCount={selectedLinkCount}
             linkVersion={linkVersion}
             sessionId={sessionId}
-            repoPath={repoPath}
             onLocate={() => {
               if (selectedNode) locateNode(selectedNode.id)
+            }}
+            onClearCommit={() => {
+              if (selectedNode) updateCommit(selectedNode.id, null)
             }}
             onUnlink={() => (selectedNode ? unlinkSelectedNode(selectedNode.id) : Promise.resolve())}
             onUpdateStyles={(patch) => updateStyles(selectedIds, patch)}
