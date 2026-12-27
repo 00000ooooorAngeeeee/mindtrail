@@ -58,7 +58,7 @@ import { NODE_COLORS } from './nodeStyle'
 import { countDraftNodes, descendants } from './content'
 import type { MindmapContent } from './content'
 import { computeTreeLayout, type LayoutPoint } from './treeLayout'
-import { computeFitViewport, contentExceedsViewport, nodesReadyForFit } from './fitCheck'
+import { computeFitViewport, nodesReadyForFit } from './fitCheck'
 import { hitTestStructureDrop, type NodeRect, type StructureDropIntent } from './structureDrag'
 import { MindmapNode, type MindmapRFNode, type NodeDropIntentView } from './MindmapNode'
 import { FreeEdge, type FreeEdgeData } from './FreeEdge'
@@ -138,12 +138,10 @@ function InitialFitController({
   positions,
   mindmapId,
   canvasRef,
-  onFitDone,
 }: {
   positions: Map<string, LayoutPoint>
   mindmapId: number
   canvasRef: { current: HTMLDivElement | null }
-  onFitDone: (key: string, settlesAt: number) => void
 }) {
   const rf = useReactFlow()
   const doneKeyRef = useRef<string | null>(null)
@@ -160,7 +158,6 @@ function InitialFitController({
       if (allMeasured) {
         doneKeyRef.current = key
         rf.fitView({ padding: 0.2 })
-        onFitDone(key, performance.now() + 80)
         return
       }
       if (tries > 30) return
@@ -169,7 +166,7 @@ function InitialFitController({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [positions, mindmapId, rf, onFitDone])
+  }, [positions, mindmapId, rf])
 
   useEffect(() => {
     if (positions.size === 0) return
@@ -192,10 +189,9 @@ function InitialFitController({
       if (!vp) return
       rf.setViewport(vp)
       doneKeyRef.current = key
-      onFitDone(key, 0)
     }, 800)
     return () => window.clearTimeout(timer)
-  }, [positions, mindmapId, canvasRef, rf, onFitDone])
+  }, [positions, mindmapId, canvasRef, rf])
 
   return null
 }
@@ -380,10 +376,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
   const dragging = useRef(false)
   const subtreeDragRef = useRef<SubtreeDragSnapshot | null>(null)
   const rfRef = useRef<ReactFlowInstance<MindmapRFNode, Edge> | null>(null)
-  const autoFitTimerRef = useRef<number | null>(null)
   const mmCanvasRef = useRef<HTMLDivElement | null>(null)
-  const initialFitKeyRef = useRef<string | null>(null)
-  const initialFitSettlesAtRef = useRef(0)
 
   const [links, setLinks] = useState<Record<string, number[]>>({})
   const [linkSummary, setLinkSummary] = useState<Record<string, NodeTypeBadge[]>>({})
@@ -523,46 +516,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     setLinkDialogNode(nodeId)
   }, [])
 
-  const handleInitialFitDone = useCallback((key: string, settlesAt: number) => {
-    initialFitKeyRef.current = key
-    initialFitSettlesAtRef.current = settlesAt
-  }, [])
-
-  const autoFitIfNeeded = useCallback(() => {
-    const inst = rfRef.current
-    const wrap = mmCanvasRef.current
-    if (!inst || !wrap || wrap.clientWidth === 0) return
-    const key = String(mindmapId)
-    if (initialFitKeyRef.current !== key) return
-    if (performance.now() < initialFitSettlesAtRef.current) return
-    const b = inst.getNodesBounds(inst.getNodes())
-    if (
-      contentExceedsViewport(
-        { minX: b.x, minY: b.y, maxX: b.x + b.width, maxY: b.y + b.height },
-        inst.getViewport(),
-        wrap.clientWidth,
-        wrap.clientHeight,
-      )
-    ) {
-      void inst.fitView({ padding: 0.12 })
-    }
-  }, [mindmapId])
-
-  const scheduleAutoFit = useCallback(() => {
-    if (autoFitTimerRef.current != null) {
-      window.clearTimeout(autoFitTimerRef.current)
-    }
-    autoFitTimerRef.current = window.setTimeout(() => {
-      requestAnimationFrame(() => requestAnimationFrame(() => autoFitIfNeeded()))
-    }, 300)
-  }, [autoFitIfNeeded])
-
   const fitToView = useCallback(() => {
     void rfRef.current?.fitView({ padding: 0.2 })
-  }, [])
-
-  useEffect(() => () => {
-    if (autoFitTimerRef.current != null) window.clearTimeout(autoFitTimerRef.current)
   }, [])
 
   useEffect(() => {
@@ -586,12 +541,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
       document.removeEventListener('keydown', onKey)
     }
   }, [exportMenuOpen, moreMenuOpen])
-
-  useEffect(() => {
-    const onResize = () => scheduleAutoFit()
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [scheduleAutoFit])
 
   const handleDropEntry = useCallback(
     async (nodeId: string, entryId: number) => {
@@ -777,20 +726,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     })
   }, [confirmAllDrafts])
 
-  // 仅当节点增删或折叠状态变化时才自动适应视图——点击纸带定位/选中节点绝不抢镜头。
-  const structureFitKey = useMemo(() => {
-    if (!content) return ''
-    return Object.values(content.nodes)
-      .map((n) => `${n.id}:${n.collapsed ? 1 : 0}`)
-      .sort()
-      .join('|')
-  }, [content])
-
-  useEffect(() => {
-    if (!structureFitKey) return
-    scheduleAutoFit()
-  }, [structureFitKey, scheduleAutoFit])
-
   useEffect(() => {
     if (!content || dragging.current) return
     setNodes(
@@ -901,9 +836,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
         const moved = selectedIds.includes(node.id) && draggedNodes.length > 0 ? draggedNodes : [node]
         moveNodesLayout(moved.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })))
       }
-      requestAnimationFrame(() => requestAnimationFrame(() => autoFitIfNeeded()))
     },
-    [moveNodesLayout, selectedIds, autoFitIfNeeded],
+    [moveNodesLayout, selectedIds],
   )
 
   const onConnect = useCallback(
@@ -1508,7 +1442,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
                 positions={positions}
                 mindmapId={mindmapId}
                 canvasRef={mmCanvasRef}
-                onFitDone={handleInitialFitDone}
               />
             </ReactFlow>
           </div>
