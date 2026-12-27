@@ -161,13 +161,12 @@ export function SearchOverlay({
               onClick={() => setTab(t)}
             >
               {t === 'all' ? '全部' : SEARCH_RESULT_LABELS[t]}
-              <span className="cmdk-tab-count">{counts[t]}</span>
+              {q.trim() && results && <span className="cmdk-tab-count">{counts[t]}</span>}
             </button>
           ))}
         </div>
 
         <div className="cmdk-body">
-          {!q.trim() && <p className="cmdk-hint">输入关键词，搜索全部工作区的导图节点文本、条目标题/正文与会话标题</p>}
           {loading && <p className="cmdk-hint">搜索中…</p>}
           {!loading && error && (
             <p className="error" role="alert">
@@ -259,12 +258,6 @@ export function SearchOverlay({
               )}
             </ul>
           )}
-        </div>
-
-        <div className="cmdk-foot" aria-hidden="true">
-          <span>↑↓ 选择</span>
-          <span>Enter 执行</span>
-          <span>Esc 关闭</span>
         </div>
       </div>
     </div>

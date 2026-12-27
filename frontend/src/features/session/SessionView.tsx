@@ -4,7 +4,6 @@ import { getSessionLinks } from '../../api/linkage'
 import { exportSessionMarkdown, getSession } from '../../api/sessions'
 import { IconBookmark, IconDownload } from '../../components/Icons'
 import {
-  ENTRY_TYPE_ICONS,
   ENTRY_TYPE_LABELS,
   type Entry,
   type EntryType,
@@ -228,7 +227,6 @@ export function SessionView({
     <section className="session-view">
       {/* 页内工具条（40px，与原型 .canvas-bar 同语言；大标题/返回由 App 工作区头承担） */}
       <div className="session-bar">
-        <span className={`status-badge status-${session.status}`}>{completed ? '历史记录' : '记录中'}</span>
         <span className="session-span">
           {formatFullDateTime(session.startedAt)}–{completed ? formatFullDateTime(session.endedAt) : '持续中'} · 条目 {total} 条
         </span>
@@ -301,11 +299,8 @@ export function SessionView({
               {editingId === entry.id ? (
                 <div className="entry-card">
                   <div className="entry-meta">
-                    <span className="entry-icon" aria-hidden="true">
-                      {ENTRY_TYPE_ICONS[entry.type]}
-                    </span>
+                    <span className="entry-type-dot" aria-hidden="true" />
                     <span className="entry-chip">{ENTRY_TYPE_LABELS[entry.type]}</span>
-                    <span className="entry-seq">#{entry.seq}</span>
                   </div>
                   <div className="entry-edit">
                     <select

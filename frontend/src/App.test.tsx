@@ -248,7 +248,7 @@ describe('App 壳层（路线A精修版）', () => {
     expect(container.querySelector('.desktop.is-browser')).toBeTruthy()
     expect(container.querySelector('.capture')).toBeFalsy()
     expect(container.querySelector('.workspace')).toBeTruthy()
-    await waitFor(() => expect(screen.getByText('在左侧新建一个项目开始，或从已有项目进入。')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('在左侧新建项目开始。')).toBeInTheDocument())
   })
 
   it('Wails 桌面壳环境（存在 window.runtime.WindowMinimise）才渲染顶栏与窗口按钮，且精简重复 Logo/英文名/主题按钮', async () => {

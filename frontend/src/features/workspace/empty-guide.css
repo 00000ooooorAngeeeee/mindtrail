@@ -5,40 +5,28 @@
 .empty-guide {
   display: flex;
   justify-content: center;
-  padding: 28px 8px;
+  padding: 64px 16px 32px;
 }
 
 .empty-guide-card {
-  max-width: 460px;
+  max-width: 440px;
   width: 100%;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-panel);
-  box-shadow: var(--shadow);
-  padding: 24px 28px 22px;
+  padding: 8px 0;
   text-align: center;
 }
 
 .empty-guide-title {
-  margin: 0 0 8px;
+  margin: 0 0 20px;
   font-size: 18px;
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--ink);
 }
 
-.empty-guide-sub {
-  margin: 0 0 16px;
-  font-size: 12px;
-  color: var(--ink-3);
-  line-height: 1.7;
-}
-
 .empty-guide-actions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   justify-content: center;
-  margin-bottom: 20px;
 }
 
 .empty-guide-btn {

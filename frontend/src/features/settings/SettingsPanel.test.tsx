@@ -171,11 +171,11 @@ describe('SettingsPanel 居中弹窗设置页（Antigravity 风格）', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'DeepSeek Harness' }))
     expect(screen.getByRole('tab', { name: 'DeepSeek Harness' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText(/DeepSeek Harness 的 MCP Server/)).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Antigravity' })).toHaveAttribute('aria-selected', 'false')
 
     fireEvent.click(screen.getByRole('tab', { name: 'Workbuddy' }))
     expect(screen.getByRole('tab', { name: 'Workbuddy' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText(/Workbuddy 的 MCP 工具设置/)).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'DeepSeek Harness' })).toHaveAttribute('aria-selected', 'false')
   })
 
   it('左侧搜索框实时筛选分类并自动切换命中项，无匹配提示', async () => {

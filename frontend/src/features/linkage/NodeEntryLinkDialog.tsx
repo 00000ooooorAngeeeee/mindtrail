@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react'
 import { getRecentEntries, replaceNodeLinks } from '../../api/linkage'
 import { searchGlobal } from '../../api/search'
 import {
-  ENTRY_TYPE_ICONS,
   type RecentEntry,
   type SearchEntryHit,
   type SearchResults,
@@ -98,7 +97,7 @@ export function NodeEntryLinkDialog({
   const renderRow = (c: Candidate) => (
     <label key={c.entryId} className="mm-links-row">
       <input type="checkbox" checked={checked.includes(c.entryId)} onChange={() => toggle(c.entryId)} />
-      <span aria-hidden="true">{ENTRY_TYPE_ICONS[c.type]}</span>
+      <i className="mm-links-dot" style={{ background: `var(--type-${c.type})` }} aria-hidden="true" />
       <span className="mm-links-row-main">
         <span className="mm-links-row-title">
           {c.sessionTitle} {c.seq != null && <span className="muted">#{c.seq}</span>}

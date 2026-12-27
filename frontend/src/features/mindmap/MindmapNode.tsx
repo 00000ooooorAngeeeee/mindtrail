@@ -239,21 +239,6 @@ export function MindmapNode({ id, data, selected }: NodeProps<MindmapRFNode>) {
         </div>
       )}
 
-      {/* AI 自动长出的萌芽新枝角标（无动画，点击即转正） */}
-      {data.draft && !editing && (
-        <button
-          type="button"
-          className="mm-draft-badge nodrag nopan"
-          title="AI 自动新增的分支，点击确认保留"
-          onClick={(e) => {
-            e.stopPropagation()
-            data.onConfirmDraft?.(id)
-          }}
-        >
-          AI 新枝 ✓
-        </button>
-      )}
-
       <div className={`mm-node-body${editing ? ' nodrag nopan' : ''}`}>
         {editing ? (
           <textarea

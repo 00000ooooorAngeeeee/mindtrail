@@ -882,8 +882,8 @@ export default function App() {
                   {loading
                     ? '加载中…'
                     : visibleWorkspaces.length === 0
-                      ? '在左侧新建一个项目开始，或从已有项目进入。'
-                      : '从左侧选择一个项目进入。'}
+                      ? '在左侧新建项目开始。'
+                      : '从左侧选择一个项目。'}
                 </p>
               </section>
             )}

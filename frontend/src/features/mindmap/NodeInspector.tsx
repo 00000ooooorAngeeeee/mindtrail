@@ -200,10 +200,6 @@ export function NodeInspector({
       <div className="insp-panel">
         <div className="insp-head">
           <span>导图概览</span>
-          <span className="insp-live-dot" title="实时同步已开启">
-            <i aria-hidden="true" />
-            实时
-          </span>
         </div>
         <div className="insp-body">
           <div className="insp-stat-grid">
@@ -255,10 +251,6 @@ export function NodeInspector({
               <span>新建节点</span>
             </button>
           )}
-
-          <p className="insp-guide-hint">
-            拖动左缘 6 点手柄调整层级或顺序，按住 Ctrl 拖入目标节点执行无损合并；Shift 拖动本体可移动整棵子树。
-          </p>
         </div>
 
         {onQuickRecord && (

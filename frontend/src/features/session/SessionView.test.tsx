@@ -51,13 +51,16 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     exportMock.mockReset()
   })
 
-  it('渲染状态徽标、工具条与时间线条目（页内标题/返回按钮已移除，由 App 工作区头承担）', async () => {
+  it('渲染工具条与时间线条目（已移除状态徽标、#序号、页内标题与返回按钮）', async () => {
     render(<SessionView sessionId={1} />)
 
-    expect(await screen.findByText('记录中')).toBeInTheDocument()
-    // 界面原型 02：SessionView 不再渲染页内大标题与返回按钮
+    expect(await screen.findByText(/条目 2 条/)).toBeInTheDocument()
+    // 界面原型 02：SessionView 不再渲染页内大标题、返回按钮、状态小标签与序号
     expect(screen.queryByRole('heading', { name: '测试会话' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /返回/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('记录中')).not.toBeInTheDocument()
+    expect(document.querySelector('.status-badge')).toBeNull()
+    expect(document.querySelector('.entry-seq')).toBeNull()
     const list = screen.getByRole('list')
     expect(list.querySelector('.entry-type-dot')).toBeTruthy()
     expect(within(list).getByText('目标')).toBeInTheDocument()
@@ -70,7 +73,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
 
   it('页内快速记录框已删除；卡片保留「图标+节点」并把编辑/删除改为纯图标按钮', async () => {
     render(<SessionView sessionId={1} />)
-    await screen.findByText('记录中')
+    await screen.findByText(/条目 2 条/)
 
     expect(document.querySelector('.quick-entry-bar')).toBeNull()
     expect(screen.queryByLabelText('记录内容')).not.toBeInTheDocument()
@@ -95,7 +98,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
       .mockResolvedValueOnce(activeSession())
       .mockResolvedValueOnce({ ...activeSession(), entryTotal: 3, entries: [...(activeSession().entries ?? []), created] })
     const { rerender } = render(<SessionView sessionId={1} refreshSignal={0} />)
-    await screen.findByText('记录中')
+    await screen.findByText(/条目 2 条/)
     expect(getMock).toHaveBeenCalledTimes(1)
 
     rerender(<SessionView sessionId={1} refreshSignal={1} />)
@@ -111,7 +114,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     deleteEntryMock.mockResolvedValue(undefined)
     const onCount = vi.fn()
     render(<SessionView sessionId={1} onEntryCountChange={onCount} />)
-    await screen.findByText('记录中')
+    await screen.findByText(/条目 2 条/)
 
     await waitFor(() => expect(onCount).toHaveBeenCalledWith(2))
 
@@ -125,7 +128,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getMock.mockResolvedValue(noTotal)
     const onCount = vi.fn()
     render(<SessionView sessionId={1} onEntryCountChange={onCount} />)
-    await screen.findByText('记录中')
+    await screen.findByText(/条目 2 条/)
 
     await waitFor(() => expect(onCount).toHaveBeenCalledWith(2))
   })
@@ -166,7 +169,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     getMock.mockResolvedValueOnce(activeSession()).mockResolvedValueOnce(withSummary)
     addEntryMock.mockResolvedValue({ id: 13, sessionId: 1, seq: 3, type: 'review', contentMd: '总结内容', tags: [] })
     render(<SessionView sessionId={1} onBack={() => {}} />)
-    await screen.findByText('记录中')
+    await screen.findByText(/条目 2 条/)
 
     fireEvent.click(screen.getByRole('button', { name: '阶段总结' }))
     fireEvent.change(screen.getByLabelText('阶段总结'), { target: { value: '总结内容' } })
@@ -175,7 +178,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     await waitFor(() => expect(addEntryMock).toHaveBeenCalledWith(1, { type: 'review', contentMd: '总结内容' }))
     expect(updateSessionMock).not.toHaveBeenCalled()
     expect(await screen.findByText('总结内容')).toBeInTheDocument()
-    expect(screen.getByText('记录中')).toBeInTheDocument()
+    expect(screen.getByText(/条目 3 条/)).toBeInTheDocument()
   })
 
   it('无限滚动：哨兵进入视口自动加载下一页（每页 50，无「加载更多」按钮）', async () => {
@@ -224,7 +227,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
 
   it('Ctrl+E 不再由会话页处理（全局快速记录条由 App 统一接管，03 §5）', async () => {
     render(<SessionView sessionId={1} />)
-    await screen.findByText('记录中')
+    await screen.findByText(/条目 2 条/)
 
     fireEvent.keyDown(document, { key: 'e', ctrlKey: true })
 
@@ -276,7 +279,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     try {
       exportMock.mockResolvedValue('---\nformat: trailmind-session\n---')
       render(<SessionView sessionId={1} onBack={() => {}} />)
-      await screen.findByText('记录中')
+      await screen.findByText(/条目 2 条/)
 
       fireEvent.click(screen.getByText('导出 Markdown'))
 

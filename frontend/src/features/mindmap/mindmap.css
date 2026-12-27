@@ -275,17 +275,16 @@
   position: absolute;
   left: 0;
   top: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--paper);
   font-size: 11px;
-  line-height: 1.7;
+  line-height: 1.5;
   color: var(--ink-2);
   white-space: nowrap;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow:
-    0 0 3px var(--paper),
-    0 0 3px var(--paper),
-    0 1px 0 var(--paper);
 }
 
 .mm-edge-label-input {
@@ -319,7 +318,6 @@
   background: var(--node-bg, var(--surface));
   border: 1px solid var(--node-border, var(--line));
   border-radius: var(--r-panel);
-  box-shadow: var(--shadow);
   color: var(--ink);
 }
 
@@ -335,12 +333,10 @@
   padding-left: 13px;
 }
 
-/* 选中：accent 边框 + 3px accent-soft 外环（原型 .node[aria-selected=true]） */
+/* 选中：accent 边框 + 3px accent-soft 硬边外圈（去灰阴影保持清爽与高辨识度） */
 .mm-node.selected .mm-node-body {
   border-color: var(--accent);
-  box-shadow:
-    0 0 0 3px var(--accent-soft),
-    var(--shadow);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* 自定义颜色（既有数据能力）：浅底深字便签效果；默认色走主题 token */
@@ -654,7 +650,6 @@
   line-height: 1;
   cursor: pointer;
   padding: 0;
-  box-shadow: var(--shadow);
 }
 
 .mm-anchor-btn:hover {
@@ -866,12 +861,10 @@
   background: var(--surface);
 }
 
-/* 搜索跳转定位（PRD D2）：静态 accent-soft 外环高亮 2s（原型要求无动效，不再闪烁） */
+/* 搜索跳转定位（PRD D2）：静态 accent-soft 硬边外圈高亮 2s（去灰阴影与动效） */
 .mm-node.flash .mm-node-body {
   border-color: var(--accent);
-  box-shadow:
-    0 0 0 4px var(--accent-soft),
-    var(--shadow);
+  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
 /* 统一弹性画布连接手柄：左侧 target 圆点，右侧 source 为「+」微锚点（单击建子 / 拖动连自由边） */

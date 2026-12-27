@@ -2,7 +2,7 @@
 // 点击条目跳转会话时间线定位（复用 PRD D2 搜索跳转机制）。
 import { useEffect, useState } from 'react'
 import { getNodeLinks } from '../../api/linkage'
-import { ENTRY_TYPE_ICONS, type LinkedEntry } from '../../api/types'
+import { type LinkedEntry } from '../../api/types'
 import { previewLine } from './linkage'
 
 export function NodeLinksPopover({
@@ -47,7 +47,7 @@ export function NodeLinksPopover({
       <div className="mm-links-popover" style={{ left: Math.min(x, window.innerWidth - 340), top: y }} role="dialog" aria-label="挂接条目详情">
         <div className="mm-links-popover-head">
           <span className="mm-links-node" title={nodeText}>
-            📎 {nodeText || '（空白便签）'}
+            {nodeText || '（空白便签）'}
           </span>
           <button onClick={onManage}>管理挂接</button>
         </div>
@@ -61,7 +61,7 @@ export function NodeLinksPopover({
           ) : (
             links.map((l) => (
               <button key={l.entryId} className="mm-links-popover-item" onClick={() => onOpenEntry(l)}>
-                <span aria-hidden="true">{ENTRY_TYPE_ICONS[l.type]}</span>
+                <i className="mm-links-dot" style={{ background: `var(--type-${l.type})` }} aria-hidden="true" />
                 <span className="mm-links-meta">
                   <span className="mm-links-title">
                     {l.sessionTitle} <span className="muted">#{l.seq}</span>

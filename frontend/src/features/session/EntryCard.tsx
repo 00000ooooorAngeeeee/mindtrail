@@ -26,7 +26,6 @@ export const EntryCard = memo(function EntryCard({
       <div className="entry-meta">
         <span className="entry-type-dot" aria-hidden="true" />
         <span className="entry-chip">{ENTRY_TYPE_LABELS[entry.type]}</span>
-        <span className="entry-seq">#{entry.seq}</span>
       </div>
       <div
         className="entry-content entry-md"

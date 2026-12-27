@@ -69,22 +69,9 @@ function buildMcpConfigJson(setup: AgentSetupInfo): string {
   )
 }
 
-const MCP_CLIENT_HINTS: Record<McpClientKind, string> = {
-  antigravity: '添加到 Antigravity 的 MCP 配置文件（mcpServers 字段），重启会话即可识别 6 个思迹工具。',
-  dsh: '粘贴到 DeepSeek Harness 的 MCP Server 配置中，并把下方协作规则放入项目指令。',
-  workbuddy: '在 Workbuddy 的 MCP 工具设置中添加 Stdio 服务并粘贴下方 JSON，再附上协作规则。',
-}
-
-const THEME_DESCRIPTIONS: Record<ThemeMode, string> = {
-  light: '温润暖纸浅底，适合白天长时梳理与阅读。',
-  dark: '中性石墨暗底，降低夜间隔屏眩光。',
-  system: '自动跟随操作系统深浅外观切换。',
-}
-
 interface NavItemDef {
   id: SettingsTab
   label: string
-  subtitle: string
   keywords: string[]
 }
 
@@ -100,13 +87,11 @@ const NAV_GROUPS: NavGroupDef[] = [
       {
         id: 'general',
         label: '常规',
-        subtitle: '管理工作区默认行为与应用版本信息。',
         keywords: ['常规', '仓库', 'git', '默认', '路径', '版本', 'general', 'repo'],
       },
       {
         id: 'appearance',
         label: '外观',
-        subtitle: '切换思迹界面的配色主题。',
         keywords: ['外观', '主题', '浅色', '深色', '跟随系统', '颜色', 'appearance', 'theme', 'dark', 'light'],
       },
     ],
@@ -117,7 +102,6 @@ const NAV_GROUPS: NavGroupDef[] = [
       {
         id: 'mcp',
         label: 'AI 接入',
-        subtitle: '将思迹作为本地 Stdio MCP 服务接入你的 AI 编程工具。',
         keywords: ['ai', 'mcp', '智能体', '接入', 'antigravity', 'deepseek', 'workbuddy', '规则', '自动记录'],
       },
     ],
@@ -128,7 +112,6 @@ const NAV_GROUPS: NavGroupDef[] = [
       {
         id: 'backup',
         label: '备份与恢复',
-        subtitle: '导出全部工作区数据留存，或从备份包完整恢复。',
         keywords: ['数据', '备份', '恢复', '导出', '导入', 'zip', 'backup', 'restore'],
       },
     ],
@@ -222,7 +205,6 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
       items: g.items.filter(
         (item) =>
           item.label.toLowerCase().includes(q) ||
-          item.subtitle.toLowerCase().includes(q) ||
           item.keywords.some((kw) => kw.includes(q)),
       ),
     })).filter((g) => g.items.length > 0)
@@ -353,7 +335,6 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
           <header className="settings-content-head">
             <div>
               <h2>{currentMeta.label}</h2>
-              <p>{currentMeta.subtitle}</p>
             </div>
             <button type="button" className="settings-close-btn" aria-label="关闭设置" title="关闭（Esc）" onClick={close}>
               <IconClose size={16} />
@@ -374,7 +355,6 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                   <div className="settings-row-stack">
                     <div className="settings-row-info">
                       <b>默认仓库路径</b>
-                      <span>新建会话未指定仓库时，按「会话 → 工作区 → 全局默认」回退继承。</span>
                     </div>
                     <div className="settings-repo">
                       <input
@@ -434,7 +414,6 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                         />
                         <span className="settings-theme-icon">{renderThemeIcon(m)}</span>
                         <b>{THEME_LABELS[m]}</b>
-                        <span className="settings-theme-desc">{THEME_DESCRIPTIONS[m]}</span>
                       </label>
                     )
                   })}
@@ -443,7 +422,7 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
             )}
 
             {activeTab === 'mcp' && (
-              <div className="settings-card-group settings-mcp-card">
+              <div className="settings-mcp-plain">
                 <div className="settings-mcp-tabs" role="tablist" aria-label="MCP 客户端">
                   {(['antigravity', 'dsh', 'workbuddy'] as McpClientKind[]).map((kind) => (
                     <button
@@ -458,7 +437,6 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                     </button>
                   ))}
                 </div>
-                <p className="settings-muted">{MCP_CLIENT_HINTS[mcpClient]}</p>
 
                 <div className="settings-mcp-block">
                   <div className="settings-mcp-head">
@@ -513,7 +491,6 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                   <div className="settings-row">
                     <div className="settings-row-info">
                       <b>导出全量备份</b>
-                      <span>将全部项目、导图、会话与记录打包为本地 zip 文件。</span>
                     </div>
                     <button type="button" className="settings-btn-primary" onClick={() => void handleBackup()} disabled={backingUp}>
                       <IconDownload size={14} />
@@ -529,7 +506,7 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                   <div className="settings-row">
                     <div className="settings-row-info">
                       <b>导入备份恢复</b>
-                      <span>从备份 zip 替换当前全部数据，不可撤销，操作前请先备份。</span>
+                      <span>覆盖当前全部数据，不可撤销。</span>
                     </div>
                     <div className="settings-row-actions">
                       <input

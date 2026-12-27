@@ -18,7 +18,6 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-panel);
-  box-shadow: var(--shadow);
 }
 
 .qr-meta {
