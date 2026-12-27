@@ -375,13 +375,13 @@
   text-overflow: ellipsis;
 }
 
-/* 摘句：serif 斜体 12 单行省略 */
+/* 摘句：无衬线常规体 12 单行省略（避免 Windows 缺失衬线字体时退回宋体伪斜体发虚） */
 .node-note {
   margin: 0;
-  font-family: var(--serif);
-  font-style: italic;
+  font-family: var(--sans);
+  font-style: normal;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--ink-2);
   white-space: nowrap;
   overflow: hidden;
@@ -532,6 +532,30 @@
 .mm-node-placeholder {
   color: var(--ink-3);
   font-weight: 500;
+}
+
+/* 语义缩放概览态（zoom < 72%）：隐藏细小摘句/微标/底栏计数，放大标题最多 2 行保证远看清晰 */
+.mm-canvas.is-zoom-overview .mm-node:not(.sticky) .node-note,
+.mm-canvas.is-zoom-overview .mm-node:not(.sticky) .mm-node-markers,
+.mm-canvas.is-zoom-overview .mm-node:not(.sticky) .node-foot {
+  display: none;
+}
+
+.mm-canvas.is-zoom-overview .mm-node:not(.sticky) .mm-node-body {
+  justify-content: center;
+  padding: 10px 14px;
+}
+
+.mm-canvas.is-zoom-overview .mm-node:not(.sticky) .node-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 650;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .mm-node-text {

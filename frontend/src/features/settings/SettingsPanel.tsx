@@ -499,7 +499,7 @@ export function SettingsPanel({ initialTab = 'general', version = null, onClose,
                       )}
                     </button>
                   </div>
-                  <pre className="settings-code">
+                  <pre className="settings-code settings-code-prose">
                     <code>{agentSetup.ruleTemplate}</code>
                   </pre>
                 </div>

@@ -58,7 +58,7 @@ import { NODE_COLORS } from './nodeStyle'
 import { countDraftNodes, descendants } from './content'
 import type { MindmapContent } from './content'
 import { computeTreeLayout, type LayoutPoint } from './treeLayout'
-import { computeFitViewport, nodesReadyForFit } from './fitCheck'
+import { computeFitViewport, computeReadableInitialViewport, nodesReadyForFit } from './fitCheck'
 import { hitTestStructureDrop, type NodeRect, type StructureDropIntent } from './structureDrag'
 import { MindmapNode, type MindmapRFNode, type NodeDropIntentView } from './MindmapNode'
 import { FreeEdge, type FreeEdgeData } from './FreeEdge'
@@ -75,6 +75,9 @@ const NODE_W = 210
 const NODE_H = 88
 const FLOW_MIN_ZOOM = 0.2
 const FLOW_MAX_ZOOM = 2.5
+const FIT_VIEW_PADDING = 0.08
+const OVERVIEW_ZOOM_THRESHOLD = 0.72
+const INITIAL_FIT_MIN_ZOOM = 0.75
 
 const nodeTypes = { mindmap: MindmapNode }
 const edgeTypes = { free: FreeEdge }
@@ -137,11 +140,15 @@ function NodeMeasureTrigger({ content }: { content: MindmapContent | null }) {
 function InitialFitController({
   positions,
   mindmapId,
+  rootNodeId,
   canvasRef,
+  onZoomChange,
 }: {
   positions: Map<string, LayoutPoint>
   mindmapId: number
+  rootNodeId: string | null
   canvasRef: { current: HTMLDivElement | null }
+  onZoomChange: (zoom: number) => void
 }) {
   const rf = useReactFlow()
   const doneKeyRef = useRef<string | null>(null)
@@ -154,10 +161,36 @@ function InitialFitController({
     let tries = 0
     const tick = () => {
       if (doneKeyRef.current === key) return
-      const allMeasured = nodesReadyForFit(rf.getNodes(), positions)
+      const storeNodes = rf.getNodes()
+      const allMeasured = nodesReadyForFit(storeNodes, positions)
       if (allMeasured) {
+        const wrap = canvasRef.current
+        if (wrap && wrap.clientWidth > 0 && wrap.clientHeight > 0) {
+          const b = rf.getNodesBounds(storeNodes)
+          const rootNode = rootNodeId ? storeNodes.find((n) => n.id === rootNodeId) : undefined
+          const rootCenter = rootNode
+            ? {
+                x: rootNode.position.x + (rootNode.measured?.width ?? NODE_W) / 2,
+                y: rootNode.position.y + (rootNode.measured?.height ?? NODE_H) / 2,
+              }
+            : null
+          const readableVp = computeReadableInitialViewport(
+            { minX: b.x, minY: b.y, maxX: b.x + b.width, maxY: b.y + b.height },
+            rootCenter,
+            wrap.clientWidth,
+            wrap.clientHeight,
+            FIT_VIEW_PADDING,
+            INITIAL_FIT_MIN_ZOOM,
+          )
+          if (readableVp) {
+            doneKeyRef.current = key
+            rf.setViewport(readableVp)
+            onZoomChange(readableVp.zoom)
+            return
+          }
+        }
         doneKeyRef.current = key
-        rf.fitView({ padding: 0.2 })
+        rf.fitView({ padding: FIT_VIEW_PADDING })
         return
       }
       if (tries > 30) return
@@ -166,7 +199,7 @@ function InitialFitController({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [positions, mindmapId, rf])
+  }, [positions, mindmapId, rootNodeId, canvasRef, rf, onZoomChange])
 
   useEffect(() => {
     if (positions.size === 0) return
@@ -182,16 +215,45 @@ function InitialFitController({
         wrap.clientHeight,
         NODE_W,
         NODE_H,
-        0.2,
+        FIT_VIEW_PADDING,
         FLOW_MIN_ZOOM,
         FLOW_MAX_ZOOM,
       )
       if (!vp) return
+      if (vp.zoom < INITIAL_FIT_MIN_ZOOM) {
+        let minX = Infinity
+        let minY = Infinity
+        let maxX = -Infinity
+        let maxY = -Infinity
+        for (const p of positions.values()) {
+          if (p.x < minX) minX = p.x
+          if (p.y < minY) minY = p.y
+          if (p.x + NODE_W > maxX) maxX = p.x + NODE_W
+          if (p.y + NODE_H > maxY) maxY = p.y + NODE_H
+        }
+        const rootPos = rootNodeId ? positions.get(rootNodeId) : undefined
+        const rootCenter = rootPos ? { x: rootPos.x + NODE_W / 2, y: rootPos.y + NODE_H / 2 } : null
+        const readableVp = computeReadableInitialViewport(
+          { minX, minY, maxX, maxY },
+          rootCenter,
+          wrap.clientWidth,
+          wrap.clientHeight,
+          FIT_VIEW_PADDING,
+          INITIAL_FIT_MIN_ZOOM,
+        )
+        if (readableVp) {
+          rf.setViewport(readableVp)
+          onZoomChange(readableVp.zoom)
+          doneKeyRef.current = key
+          return
+        }
+      }
       rf.setViewport(vp)
+      onZoomChange(vp.zoom)
       doneKeyRef.current = key
     }, 800)
     return () => window.clearTimeout(timer)
-  }, [positions, mindmapId, canvasRef, rf])
+  }, [positions, mindmapId, rootNodeId, canvasRef, rf, onZoomChange])
 
   return null
 }
@@ -517,7 +579,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
   }, [])
 
   const fitToView = useCallback(() => {
-    void rfRef.current?.fitView({ padding: 0.2 })
+    void rfRef.current?.fitView({ padding: FIT_VIEW_PADDING })
   }, [])
 
   useEffect(() => {
@@ -1013,7 +1075,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
   const tidyLayout = useCallback(() => {
     if (!content) return
     tidyLayoutAction()
-    requestAnimationFrame(() => rfRef.current?.fitView({ padding: 0.2 }))
+    requestAnimationFrame(() => rfRef.current?.fitView({ padding: FIT_VIEW_PADDING }))
     showToast('已整理布局', {
       actionLabel: '撤销',
       durationMs: 4500,
@@ -1252,6 +1314,8 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     return intent.position === 'before' ? `移到「${tgt}」上方` : `移到「${tgt}」下方`
   }, [structureDrag, content])
 
+  const isOverviewZoom = zoom < OVERVIEW_ZOOM_THRESHOLD
+
   return (
     <div className="mm-editor canvas">
       <div className="canvas-bar" role="toolbar" aria-label="画布工具栏">
@@ -1393,7 +1457,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
             {error ?? '加载中…'}
           </div>
         ) : (
-          <div className="stage mm-canvas" ref={mmCanvasRef}>
+          <div className={`stage mm-canvas${isOverviewZoom ? ' is-zoom-overview' : ''}`} ref={mmCanvasRef}>
             <ReactFlow<MindmapRFNode, Edge>
               nodes={nodes}
               edges={edges}
@@ -1441,7 +1505,9 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
               <InitialFitController
                 positions={positions}
                 mindmapId={mindmapId}
+                rootNodeId={content.rootNodeId}
                 canvasRef={mmCanvasRef}
+                onZoomChange={setZoom}
               />
             </ReactFlow>
           </div>

@@ -129,3 +129,59 @@ export function nodesReadyForFit(
     storeNodes.every((n) => positions.has(n.id) && !!n.measured?.width && !!n.measured?.height)
   )
 }
+
+/**
+ * 首开/切图可读下限视口计算（实验性，便于独立回退）：
+ * 当全图按 padding 适配后缩放低于 minReadableZoom（默认 0.75）时，锁定缩放为 minReadableZoom，
+ * 避免大导图一进来就缩成蚂蚁字：
+ * - 水平：缩放后总宽可容纳于可用宽度则水平居中，否则左对齐留出 padding；
+ * - 垂直：缩放后总高可容纳于可用高度则垂直居中，否则以 rootCenter.y（无则包围盒中心）纵向居中并钳制防白边。
+ * 若全图本身已达到或超过 minReadableZoom，则返回 null，交由常规 fitView 处理。
+ */
+export function computeReadableInitialViewport(
+  bounds: ContentBounds,
+  rootCenter: NodePoint | null,
+  viewportWidth: number,
+  viewportHeight: number,
+  padding = 0.08,
+  minReadableZoom = 0.75,
+): FlowViewport | null {
+  if (viewportWidth <= 0 || viewportHeight <= 0) return null
+  const boundsW = bounds.maxX - bounds.minX
+  const boundsH = bounds.maxY - bounds.minY
+  if (!Number.isFinite(boundsW) || !Number.isFinite(boundsH) || boundsW <= 0 || boundsH <= 0) {
+    return null
+  }
+  const availW = viewportWidth * (1 - 2 * padding)
+  const availH = viewportHeight * (1 - 2 * padding)
+  if (availW <= 0 || availH <= 0) return null
+
+  const fitZoom = Math.min(availW / boundsW, availH / boundsH)
+  if (!Number.isFinite(fitZoom) || fitZoom >= minReadableZoom) return null
+
+  const zoom = minReadableZoom
+  const scaledW = boundsW * zoom
+  const scaledH = boundsH * zoom
+
+  let x: number
+  if (scaledW <= availW) {
+    const cx = bounds.minX + boundsW / 2
+    x = viewportWidth / 2 - cx * zoom
+  } else {
+    x = viewportWidth * padding - bounds.minX * zoom
+  }
+
+  let y: number
+  if (scaledH <= availH) {
+    const cy = bounds.minY + boundsH / 2
+    y = viewportHeight / 2 - cy * zoom
+  } else {
+    const focusY = rootCenter?.y ?? bounds.minY + boundsH / 2
+    const rawY = viewportHeight / 2 - focusY * zoom
+    const minY = viewportHeight * (1 - padding) - bounds.maxY * zoom
+    const maxY = viewportHeight * padding - bounds.minY * zoom
+    y = Math.min(Math.max(rawY, minY), maxY)
+  }
+
+  return { x, y, zoom }
+}

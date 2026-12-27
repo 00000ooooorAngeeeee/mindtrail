@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeFitViewport, contentExceedsViewport, nodesReadyForFit } from './fitCheck'
+import { computeFitViewport, computeReadableInitialViewport, contentExceedsViewport, nodesReadyForFit } from './fitCheck'
 
 describe('自适应缩放判定（v1.1 P1）', () => {
   // 视口 1000×600、zoom=1、viewport {x:0,y:0} → 可见区 left=0 top=0 w=1000 h=600；pad=80/48
@@ -193,5 +193,64 @@ describe('fit 前就绪判定 nodesReadyForFit（07 §25 切换导图 fit 竞态
   it('部分节点未测量：未就绪', () => {
     const partial = [mk('a'), mk('b'), { id: 'c' }]
     expect(nodesReadyForFit(partial, positions)).toBe(false)
+  })
+})
+
+describe('computeReadableInitialViewport（首开可读下限）', () => {
+  it('零视口或无效包围盒返回 null', () => {
+    expect(computeReadableInitialViewport({ minX: 0, minY: 0, maxX: 1000, maxY: 1400 }, null, 0, 760)).toBeNull()
+    expect(computeReadableInitialViewport({ minX: 0, minY: 0, maxX: 1000, maxY: 1400 }, null, 1100, 0)).toBeNull()
+    expect(computeReadableInitialViewport({ minX: 100, minY: 0, maxX: 100, maxY: 500 }, null, 1100, 760)).toBeNull()
+  })
+
+  it('小图适配缩放已 ≥0.75 时返回 null（交由常规 fitView）', () => {
+    // availW=924, availH=638.4; bounds=600×400 → fitZoom=min(1.54, 1.596)=1.54 ≥ 0.75
+    expect(
+      computeReadableInitialViewport({ minX: 0, minY: 0, maxX: 600, maxY: 400 }, { x: 100, y: 200 }, 1100, 760),
+    ).toBeNull()
+  })
+
+  it('纵长树全图缩放 <0.75：锁定 0.75，水平居中、垂直以根节点居中并钳制', () => {
+    // 视口 1100×760, padding=0.08 → availW=924, availH=638.4, marginX=88, marginY=60.8
+    // bounds=1000×1400 → fitZoom=0.456 < 0.75 → zoom=0.75, scaledW=750(<=924居中), scaledH=1050(>638.4按根居中)
+    const r = computeReadableInitialViewport(
+      { minX: 0, minY: 0, maxX: 1000, maxY: 1400 },
+      { x: 105, y: 700 },
+      1100,
+      760,
+      0.08,
+      0.75,
+    )
+    expect(r).not.toBeNull()
+    expect(r!.zoom).toBe(0.75)
+    expect(r!.x).toBeCloseTo(550 - 500 * 0.75, 5)
+    expect(r!.y).toBeCloseTo(380 - 700 * 0.75, 5)
+
+    // 根节点贴近顶部时，y 应钳制到不超过 marginY（避免顶部出现多余大白边）
+    const topClamped = computeReadableInitialViewport(
+      { minX: 0, minY: 0, maxX: 1000, maxY: 1400 },
+      { x: 105, y: 20 },
+      1100,
+      760,
+      0.08,
+      0.75,
+    )
+    expect(topClamped!.y).toBeCloseTo(760 * 0.08, 5)
+  })
+
+  it('超宽图全图缩放 <0.75：水平左对齐留出 padding，垂直可容纳则居中', () => {
+    // bounds=2000×400 → scaledW=1500(>924左对齐), scaledH=300(<=638.4垂直居中)
+    const r = computeReadableInitialViewport(
+      { minX: 100, minY: 0, maxX: 2100, maxY: 400 },
+      { x: 200, y: 200 },
+      1100,
+      760,
+      0.08,
+      0.75,
+    )
+    expect(r).not.toBeNull()
+    expect(r!.zoom).toBe(0.75)
+    expect(r!.x).toBeCloseTo(1100 * 0.08 - 100 * 0.75, 5)
+    expect(r!.y).toBeCloseTo(380 - 200 * 0.75, 5)
   })
 })

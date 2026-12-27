@@ -45,7 +45,7 @@
   --r-panel: 8px;
   --r-control: 6px;
   --sans: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
-  --mono: 'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Menlo', monospace;
+  --mono: 'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Menlo', 'Microsoft YaHei UI', 'PingFang SC', monospace;
   --serif: Georgia, 'Songti SC', 'Noto Serif SC', serif;
 
   /* 旧 token 别名（兼容存量组件，新代码请直接用原型 token） */
@@ -190,6 +190,10 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+}
+
+pre code {
+  font-family: inherit;
 }
 
 ::selection {
