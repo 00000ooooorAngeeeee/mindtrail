@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getSession } from '../../api/sessions'
 import { ENTRY_TYPE_LABELS, type Entry, type Session } from '../../api/types'
-import { formatTime } from './time'
+import { formatDateTime, formatFullDateTime } from './time'
 import { entrySummaryText, linkedNodeForEntry, tapeHeadCode } from '../mindmap/tapeMeta'
 import './session-tape.css'
 
@@ -247,7 +247,7 @@ export function SessionTape({
                 className={`tape-item${isLinked ? ' is-linked' : ''}${isCurrent ? ' is-current' : ''}${draggingId === entry.id ? ' is-dragging' : ''}`}
                 data-entry-id={entry.id}
                 data-type={entry.type}
-                title={`${ENTRY_TYPE_LABELS[entry.type]} · ${formatTime(entry.createdAt)}\n${summary}\n（拖到画布节点可挂接）`}
+                title={`${ENTRY_TYPE_LABELS[entry.type]} · ${formatFullDateTime(entry.createdAt)}\n${summary}\n（拖到画布节点可挂接）`}
                 onDragStart={(e) => {
                   e.dataTransfer.setData(ENTRY_DRAG_MIME, String(entry.id))
                   e.dataTransfer.effectAllowed = 'link'
@@ -261,7 +261,7 @@ export function SessionTape({
                     <i className="tape-dot" style={{ background: `var(--type-${entry.type})` }} />
                     {ENTRY_TYPE_LABELS[entry.type]}
                   </span>
-                  <span className="tape-time">{formatTime(entry.createdAt)}</span>
+                  <span className="tape-time">{formatDateTime(entry.createdAt)}</span>
                 </span>
                 <span className="tape-text">{entrySummaryText(entry.contentMd)}</span>
               </button>

@@ -23,7 +23,7 @@ import { NODE_COLORS } from './nodeStyle'
 import { formatUpdatedAt, nodeDisplayText } from './nodeCard'
 import { previewLine } from '../linkage/linkage'
 import { parseBackendTime } from '../sidebar/commitTime'
-import { formatTime } from '../session/time'
+import { formatDate, formatFullDateTime, formatTime } from '../session/time'
 import './inspector.css'
 
 function formatCommitDisplayTime(raw: string): string {
@@ -480,10 +480,13 @@ export function NodeInspector({
               <button
                 type="button"
                 className="entry-row"
-                title={`${entry.sessionTitle} #${entry.seq}`}
+                title={`${entry.sessionTitle} #${entry.seq}${entry.createdAt ? ` · ${formatFullDateTime(entry.createdAt)}` : ''}`}
                 onClick={() => onOpenEntry(entry)}
               >
-                <span className="entry-time">{formatTime(entry.createdAt)}</span>
+                <span className="entry-time">
+                  <span className="entry-time-date">{formatDate(entry.createdAt)}</span>
+                  <span>{formatTime(entry.createdAt)}</span>
+                </span>
                 <span>
                   <span className="entry-text">{previewLine(entry.contentPreview, 80) || `#${entry.seq}`}</span>
                   <span className="entry-type">{ENTRY_TYPE_LABELS[entry.type]}</span>

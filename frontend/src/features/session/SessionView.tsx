@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { addEntry, deleteEntry, updateEntry } from '../../api/entries'
 import { getSessionLinks } from '../../api/linkage'
 import { exportSessionMarkdown, getSession } from '../../api/sessions'
@@ -15,7 +15,7 @@ import { PRIMARY_ENTRY_TYPES, SHORT_TYPE_LABELS } from '../mindmap/nodeMarkers'
 import { EntryCard } from './EntryCard'
 import { EntryNodeLinkDialog } from '../linkage/EntryNodeLinkDialog'
 import { useInfiniteScroll } from './useInfiniteScroll'
-import { formatTime } from './time'
+import { formatDate, formatFullDate, formatFullDateTime, formatTime } from './time'
 import { downloadTextFile, sanitizeFileName } from '../../utils/download'
 import '../linkage/linkage.css'
 import './session.css'
@@ -225,7 +225,7 @@ export function SessionView({
       <div className="session-bar">
         <span className={`status-badge status-${session.status}`}>{completed ? '历史记录' : '记录中'}</span>
         <span className="session-span">
-          {formatTime(session.startedAt)}–{completed ? formatTime(session.endedAt) : '持续中'} · 条目 {total} 条
+          {formatFullDateTime(session.startedAt)}–{completed ? formatFullDateTime(session.endedAt) : '持续中'} · 条目 {total} 条
         </span>
         {session.repoPath && (
           <span className="session-repo" title={session.repoPath}>
@@ -273,16 +273,26 @@ export function SessionView({
         <p className="muted session-empty">暂无条目</p>
       ) : (
         <ul className="entry-list">
-          {entries.map((entry) => (
-            <li
-              key={entry.id}
-              ref={entry.id === initialHighlightEntryId ? highlightRowRef : undefined}
-              className={`entry-item entry-type-${entry.type}${flashEntryId === entry.id ? ' entry-flash' : ''}`}
-            >
-              <div className="entry-time-col">
-                <span className="entry-time">{formatTime(entry.createdAt)}</span>
-                <span className="entry-dot" aria-hidden="true" />
-              </div>
+          {entries.map((entry, idx) => {
+            const dayKey = formatFullDate(entry.createdAt)
+            const prevDayKey = idx > 0 ? formatFullDate(entries[idx - 1].createdAt) : ''
+            const showDayDivider = Boolean(dayKey) && dayKey !== prevDayKey
+            return (
+              <Fragment key={entry.id}>
+                {showDayDivider && (
+                  <li className="entry-day-divider">
+                    <span>{dayKey}</span>
+                  </li>
+                )}
+                <li
+                  ref={entry.id === initialHighlightEntryId ? highlightRowRef : undefined}
+                  className={`entry-item entry-type-${entry.type}${flashEntryId === entry.id ? ' entry-flash' : ''}`}
+                >
+                  <div className="entry-time-col" title={formatFullDateTime(entry.createdAt)}>
+                    <span className="entry-date">{formatDate(entry.createdAt)}</span>
+                    <span className="entry-time">{formatTime(entry.createdAt)}</span>
+                    <span className="entry-dot" aria-hidden="true" />
+                  </div>
               {editingId === entry.id ? (
                 <div className="entry-card">
                   <div className="entry-meta">
@@ -336,8 +346,10 @@ export function SessionView({
                   onManageNodes={() => setNodeDialogEntryId(entry.id)}
                 />
               )}
-            </li>
-          ))}
+                </li>
+              </Fragment>
+            )
+          })}
         </ul>
       )}
 

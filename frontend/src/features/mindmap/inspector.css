@@ -443,7 +443,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: 42px minmax(0, 1fr);
   gap: 8px;
   padding: 8px 18px 8px 0;
   border: 0;
@@ -482,9 +482,18 @@
   color: var(--ink);
 }
 
-.entry-time {
-  font: 11px/1.4 var(--mono);
+.entry-row .entry-time {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font: 11px/1.25 var(--mono);
   color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.entry-time-date {
+  font-size: 10px;
+  opacity: 0.85;
 }
 
 .entry-text {
