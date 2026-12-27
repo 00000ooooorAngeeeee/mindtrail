@@ -1,20 +1,17 @@
 // 导图节点卡片（统一弹性画布）：
 // - 常驻左右 <Handle>（左侧 target、右侧 source「+」微锚点：单击建子 / 拖动连蓝色虚线自由边）；
 // - 非根节点左缘专属「结构/合并手柄」（6点图标，悬停/选中显现）：拖到他处调层级/顺序，按住 Ctrl 拖入合并；
-// - 右缘已折叠时常驻橄榄绿子节点计数胶囊（点击展开），展开时悬停/选中显现折叠按钮；
-// - HTML5 Drag & Drop：支持从底部 80px 会话纸带拖拽记录卡片直接松手挂接到本节点。
+// - 右缘已折叠时常驻橄榄绿子节点计数胶囊（点击展开），展开时悬停/选中显现折叠按钮。
 import {
   useEffect,
   useRef,
   useState,
   type CSSProperties,
-  type DragEvent,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { useMindmapStore } from '../../store/useMindmapStore'
-import { ENTRY_DRAG_MIME } from '../session/SessionTape'
 import { IconChevronDown, IconGitCommit, IconGrip } from '../../components/Icons'
 import type { MindmapNodeCommit, MindmapNodeStyle } from './content'
 import type { NodeTypeBadge } from '../../api/types'
@@ -58,8 +55,6 @@ export type MindmapNodeData = {
   onShowNodeLinks?: (nodeId: string) => void
   /** 联动：挂接管理入口。 */
   onManageLinks?: (nodeId: string) => void
-  /** 纸带拖拽松手挂接条目到当前节点。 */
-  onDropEntry?: (nodeId: string, entryId: number) => void
   /** 开始左侧结构/合并手柄拖动会话。 */
   onStartStructureDrag?: (nodeId: string, e: ReactPointerEvent<HTMLButtonElement>) => void
   /** 点击角标确认保留 AI 草稿新枝。 */
@@ -77,7 +72,6 @@ export function MindmapNode({ id, data, selected }: NodeProps<MindmapRFNode>) {
 
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(data.text)
-  const [dropActive, setDropActive] = useState(false)
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
@@ -114,30 +108,6 @@ export function MindmapNode({ id, data, selected }: NodeProps<MindmapRFNode>) {
     }
   }
 
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
-    if (!e.dataTransfer.types.includes(ENTRY_DRAG_MIME)) return
-    e.preventDefault()
-    e.dataTransfer.dropEffect = 'link'
-    if (!dropActive) setDropActive(true)
-  }
-
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    if (e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) return
-    setDropActive(false)
-  }
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    if (!e.dataTransfer.types.includes(ENTRY_DRAG_MIME)) return
-    e.preventDefault()
-    e.stopPropagation()
-    setDropActive(false)
-    const raw = e.dataTransfer.getData(ENTRY_DRAG_MIME)
-    const entryId = Number(raw)
-    if (Number.isFinite(entryId) && entryId > 0) {
-      data.onDropEntry?.(id, entryId)
-    }
-  }
-
   const color = nodeColor(data.style.color)
   const customColor = color.id !== 'default'
   const excerpt = nodeExcerpt(data.note)
@@ -151,7 +121,6 @@ export function MindmapNode({ id, data, selected }: NodeProps<MindmapRFNode>) {
     'mm-node',
     selected ? 'selected' : '',
     data.isRoot ? 'root' : '',
-    dropActive ? 'drop-target' : '',
     data.dropIntent ? `intent-${data.dropIntent}` : '',
     data.structureDragging ? 'structure-dragging' : '',
     data.sticky ? 'sticky' : '',
@@ -171,9 +140,6 @@ export function MindmapNode({ id, data, selected }: NodeProps<MindmapRFNode>) {
         e.stopPropagation()
         startEdit()
       }}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
     >
       {/* 常驻左右 Handle（绝不卸载以保证 handleBounds 稳定测量） */}
       <Handle

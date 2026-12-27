@@ -33,6 +33,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import { exportMindmap, type MindmapExportType } from '../../api/mindmaps'
 import { getMindmapLinks, getMindmapLinkSummary, replaceNodeLinks } from '../../api/linkage'
+import { getSession } from '../../api/sessions'
 import { subscribeLiveEvents } from '../../api/events'
 import { useMindmapStore } from '../../store/useMindmapStore'
 import { downloadBase64File, downloadTextFile } from '../../utils/download'
@@ -64,7 +65,6 @@ import { MindmapNode, type MindmapRFNode, type NodeDropIntentView } from './Mind
 import { FreeEdge, type FreeEdgeData } from './FreeEdge'
 import { NodeInspector } from './NodeInspector'
 import { nodeDisplayText } from './nodeCard'
-import { SessionTape } from '../session/SessionTape'
 import { NodeEntryLinkDialog } from '../linkage/NodeEntryLinkDialog'
 import { NodeLinksPopover } from '../linkage/NodeLinksPopover'
 import type { LinkedEntry, NodeTypeBadge } from '../../api/types'
@@ -103,8 +103,6 @@ export interface MindMapEditorProps {
   sessionId: number | null
   recordSignal?: number
   onOpenEntry?: (sessionId: number, entryId: number, seq: number) => void
-  onOpenSession?: (sessionId: number) => void
-  onStartSession?: () => void
   onViewState?: (s: MindMapViewState) => void
   onQuickRecord?: (input: QuickRecordInput) => Promise<QuickRecordResult>
   quickRecordDisabledReason?: string | null
@@ -278,7 +276,6 @@ function buildNodes(
     linkSummary: Record<string, NodeTypeBadge[]>
     onShowNodeLinks: (nodeId: string) => void
     onManageLinks: (nodeId: string) => void
-    onDropEntry: (nodeId: string, entryId: number) => void
     onStartStructureDrag: (nodeId: string, e: ReactPointerEvent<HTMLButtonElement>) => void
     onConfirmDraft: (nodeId: string) => void
   },
@@ -313,7 +310,6 @@ function buildNodes(
         linkBadges: linkage.linkSummary[id],
         onShowNodeLinks: linkage.onShowNodeLinks,
         onManageLinks: linkage.onManageLinks,
-        onDropEntry: linkage.onDropEntry,
         onStartStructureDrag: linkage.onStartStructureDrag,
         onConfirmDraft: linkage.onConfirmDraft,
       },
@@ -378,8 +374,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     sessionId,
     recordSignal = 0,
     onOpenEntry,
-    onOpenSession,
-    onStartSession,
     onViewState,
     onQuickRecord,
     quickRecordDisabledReason = null,
@@ -445,8 +439,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
   const [linkVersion, setLinkVersion] = useState(0)
   const [linksPopover, setLinksPopover] = useState<{ nodeId: string; x: number; y: number } | null>(null)
   const [linkDialogNode, setLinkDialogNode] = useState<string | null>(null)
-  const [tapeEntryCount, setTapeEntryCount] = useState(0)
-  const [tapeFocusEntryId, setTapeFocusEntryId] = useState<number | null>(null)
+  const [sessionEntryCount, setSessionEntryCount] = useState(0)
   const [liveRecordSignal, setLiveRecordSignal] = useState(0)
 
   const refreshLinks = useCallback(async () => {
@@ -604,31 +597,24 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     }
   }, [exportMenuOpen, moreMenuOpen])
 
-  const handleDropEntry = useCallback(
-    async (nodeId: string, entryId: number) => {
-      const current = useMindmapStore.getState().content
-      const targetNode = current?.nodes[nodeId]
-      if (!targetNode) return
-      const existing = links[nodeId] ?? []
-      const label = nodeDisplayText(targetNode.text, '未命名节点')
-      if (existing.includes(entryId)) {
-        select(nodeId)
-        setTapeFocusEntryId(entryId)
-        showToast(`该记录已挂接在「${label}」`, { durationMs: 2500 })
-        return
-      }
-      try {
-        await replaceNodeLinks(mindmapId, nodeId, [...existing, entryId])
-        await refreshLinks()
-        select(nodeId)
-        setTapeFocusEntryId(entryId)
-        showToast(`已将记录挂接到「${label}」`, { durationMs: 3000 })
-      } catch (e) {
-        showToast(e instanceof Error ? e.message : '挂接记录失败', { durationMs: 4000 })
-      }
-    },
-    [links, mindmapId, refreshLinks, select],
-  )
+  useEffect(() => {
+    if (sessionId == null) {
+      setSessionEntryCount(0)
+      return
+    }
+    let cancelled = false
+    getSession(sessionId, 1, 1)
+      .then((detail) => {
+        if (cancelled) return
+        setSessionEntryCount(detail.entryTotal ?? detail.entries?.length ?? 0)
+      })
+      .catch(() => {
+        // 静默忽略计数拉取失败，保留上一次有效值。
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [sessionId, recordSignal, liveRecordSignal])
 
   const handleEdgeEditDone = useCallback(() => setEditingEdgeId(null), [])
 
@@ -804,7 +790,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
           linkSummary,
           onShowNodeLinks: openNodeLinks,
           onManageLinks: openLinkDialog,
-          onDropEntry: handleDropEntry,
           onStartStructureDrag: handleStartStructureDrag,
           onConfirmDraft: handleConfirmDraft,
         },
@@ -832,7 +817,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     linkSummary,
     openNodeLinks,
     openLinkDialog,
-    handleDropEntry,
     handleStartStructureDrag,
     handleConfirmDraft,
     updateEdgeLabel,
@@ -957,16 +941,11 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
     [positions, select],
   )
 
-  const handleTapeSelectNode = useCallback((nodeId: string) => locateNode(nodeId), [locateNode])
-
   const handleInspectorEntry = useCallback(
     (entry: LinkedEntry) => {
-      setTapeFocusEntryId(entry.entryId)
-      if (sessionId == null || entry.sessionId !== sessionId) {
-        onOpenEntry?.(entry.sessionId, entry.entryId, entry.seq)
-      }
+      onOpenEntry?.(entry.sessionId, entry.entryId, entry.seq)
     },
-    [sessionId, onOpenEntry],
+    [onOpenEntry],
   )
 
   const unlinkSelectedNode = useCallback(
@@ -1029,22 +1008,18 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
 
   const reportedStateRef = useRef('')
   useEffect(() => {
-    const key = `${content ? Object.keys(content.nodes).length : 0}|${dirty}|${saving}|${tapeEntryCount}|${sessionId ?? 'null'}|${hasSelectedNode}`
+    const key = `${content ? Object.keys(content.nodes).length : 0}|${dirty}|${saving}|${sessionEntryCount}|${sessionId ?? 'null'}|${hasSelectedNode}`
     if (reportedStateRef.current === key) return
     reportedStateRef.current = key
     onViewState?.({
       nodeCount: content ? Object.keys(content.nodes).length : 0,
       dirty,
       saving,
-      entryCount: tapeEntryCount,
+      entryCount: sessionEntryCount,
       sessionId,
       hasSelectedNode,
     })
-  }, [content, dirty, saving, tapeEntryCount, sessionId, hasSelectedNode, onViewState])
-
-  const handleTapeEntryCount = useCallback((n: number) => {
-    setTapeEntryCount((prev) => (prev === n ? prev : n))
-  }, [])
+  }, [content, dirty, saving, sessionEntryCount, sessionId, hasSelectedNode, onViewState])
 
   const handleExport = async (type: MindmapExportType) => {
     if (!mindmap || exporting) return
@@ -1512,19 +1487,6 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
             </ReactFlow>
           </div>
         )}
-
-        <SessionTape
-          sessionId={sessionId}
-          links={links}
-          selectedNodeId={selectedNode?.id ?? null}
-          highlightEntryId={tapeFocusEntryId}
-          recordSignal={recordSignal + liveRecordSignal}
-          onSelectNode={handleTapeSelectNode}
-          onOpenEntry={onOpenEntry}
-          onOpenSession={onOpenSession}
-          onStartSession={onStartSession}
-          onEntryCountChange={handleTapeEntryCount}
-        />
       </div>
 
       {/* 左侧结构/合并拖动连线覆盖层 */}
@@ -1624,7 +1586,7 @@ export const MindMapEditor = forwardRef<MindMapEditorHandle, MindMapEditorProps>
             }}
             onOpenEntry={handleInspectorEntry}
             totalNodes={nodeCount}
-            totalEntries={tapeEntryCount}
+            totalEntries={sessionEntryCount}
             draftNodes={draftNodesList}
             onSelectDraftNode={locateNode}
             onConfirmAllDrafts={handleConfirmAllDrafts}

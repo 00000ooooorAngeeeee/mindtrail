@@ -841,8 +841,6 @@ export default function App() {
                 sessionId={currentSessionId}
                 recordSignal={recordSignal}
                 onOpenEntry={handleOpenSessionEntry}
-                onOpenSession={(sessionId) => openSession(sessionId)}
-                onStartSession={handleOpenTimeline}
                 onViewState={handleMindmapViewState}
                 onQuickRecord={handleRecord}
                 quickRecordDisabledReason={captureDisabledReason}

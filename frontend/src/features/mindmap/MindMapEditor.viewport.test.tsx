@@ -44,9 +44,8 @@ vi.mock('../../api/events', () => ({
   subscribeLiveEvents: () => () => {},
 }))
 
-vi.mock('../session/SessionTape', () => ({
-  ENTRY_DRAG_MIME: 'application/x-trailmind-entry',
-  SessionTape: () => null,
+vi.mock('../../api/sessions', () => ({
+  getSession: vi.fn().mockResolvedValue({ entries: [], entryTotal: 0 }),
 }))
 
 vi.mock('../linkage/NodeEntryLinkDialog', () => ({

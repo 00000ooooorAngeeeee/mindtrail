@@ -1,5 +1,5 @@
 /* 导图主画布列样式（界面原型 02，scripts/out/ui-spec.md §3-B）：
-   .mm-editor > .canvas-bar(左上角悬浮胶囊) + .stage-wrap > .stage.mm-canvas(ReactFlow) + SessionTape(80px)
+   .mm-editor > .canvas-bar(左上角悬浮胶囊) + .stage-wrap > .stage.mm-canvas(ReactFlow)
    节点卡片严格按原型 .node（白卡片 / 1px line / 8px 圆角 / shadow / 12px 14px 内边距 /
    标题 14.5·600 单行 / serif 斜体摘句 12 单行 / 底部首标签 + N 条记录 / 根节点 accent-soft + 3px 左边线 /
    选中 accent 边框 + 3px accent-soft 外环）。颜色全部走 index.css token；本文件不含动效。 */
