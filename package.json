@@ -1,6 +1,6 @@
 {
   "name": "trailmind",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "private": true,
   "description": "思迹 TrailMind — 双模式思维导图 + Git 绑定的 vibecoding 过程记录",
   "scripts": {
