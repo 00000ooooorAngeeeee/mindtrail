@@ -881,34 +881,21 @@
   width: 18px;
   height: 18px;
   right: -9px;
+  padding: 0;
   border: 1px solid var(--blue);
   background: var(--surface);
   color: var(--blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   opacity: 0;
   cursor: pointer;
 }
 
-/* 纯几何十字线居中（避免字符 '+' 受字体基线影响导致偏下） */
-.mm-node .mm-handle.mm-handle-source::before,
-.mm-node .mm-handle.mm-handle-source::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  background: currentColor;
-  border-radius: 1px;
+.mm-node .mm-handle.mm-handle-source svg {
+  display: block;
   pointer-events: none;
-}
-
-.mm-node .mm-handle.mm-handle-source::before {
-  width: 8px;
-  height: 1.5px;
-}
-
-.mm-node .mm-handle.mm-handle-source::after {
-  width: 1.5px;
-  height: 8px;
+  flex-shrink: 0;
 }
 
 .mm-node .mm-handle.mm-handle-source:hover {

@@ -12,7 +12,7 @@ import {
 } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { useMindmapStore } from '../../store/useMindmapStore'
-import { IconChevronDown, IconGitCommit, IconGrip } from '../../components/Icons'
+import { IconChevronDown, IconGitCommit, IconGrip, IconPlus } from '../../components/Icons'
 import type { MindmapNodeCommit, MindmapNodeStyle } from './content'
 import type { NodeTypeBadge } from '../../api/types'
 import { summarizeNodeMarkers } from './nodeMarkers'
@@ -168,7 +168,9 @@ export function MindmapNode({ id, data, selected }: NodeProps<MindmapRFNode>) {
             addChild(id)
           }
         }}
-      />
+      >
+        <IconPlus size={12} strokeWidth={1.7} />
+      </Handle>
 
       {/* 左缘专属结构/合并手柄（非根节点，悬停/选中显现） */}
       {!data.isRoot && !editing && (
