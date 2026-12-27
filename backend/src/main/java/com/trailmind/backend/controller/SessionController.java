@@ -48,7 +48,11 @@ public class SessionController {
     @GetMapping("/sessions/{id}")
     public ApiResponse<Session> get(@PathVariable Long id,
                                     @RequestParam(defaultValue = "1") int page,
-                                    @RequestParam(defaultValue = "50") int size) {
+                                    @RequestParam(defaultValue = "50") int size,
+                                    @RequestParam(defaultValue = "asc") String order) {
+        if ("desc".equalsIgnoreCase(order)) {
+            return ApiResponse.ok(service.detail(id, page, size, true));
+        }
         return ApiResponse.ok(service.detail(id, page, size));
     }
 

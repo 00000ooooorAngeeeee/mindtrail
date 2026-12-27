@@ -183,7 +183,7 @@ export function NodeInspector({
     if (!linkPickerOpen || sessionId == null) return
     let cancelled = false
     setSessionEntries(null)
-    getSession(sessionId, 1, 50)
+    getSession(sessionId, 1, 50, 'desc')
       .then((s) => {
         if (!cancelled) setSessionEntries(s.entries ?? [])
       })

@@ -291,6 +291,19 @@ class SessionServiceTest {
         verify(entryService).page(10L, 1, 100);
     }
 
+    @Test
+    void detail_desc_passes_desc_flag() {
+        when(sessionMapper.selectById(10L)).thenReturn(activeSession());
+        List<Entry> entries = List.of(new Entry());
+        when(entryService.page(10L, 1, 50, true)).thenReturn(new EntryService.EntryPage(entries, 1L));
+
+        Session detail = service.detail(10L, 1, 50, true);
+
+        assertSame(entries, detail.getEntries());
+        assertEquals(1L, detail.getEntryTotal());
+        verify(entryService).page(10L, 1, 50, true);
+    }
+
     // ---------- 批量删除（04 §5 POST /sessions/batch-delete） ----------
 
     @Test

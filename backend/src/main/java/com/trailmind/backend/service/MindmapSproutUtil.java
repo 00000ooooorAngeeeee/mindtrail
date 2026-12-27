@@ -37,6 +37,7 @@ public final class MindmapSproutUtil {
     public static final int MAX_TAGS = 5;
     public static final int LEVEL_GAP = 260;
     public static final int ROW_GAP = 112;
+    public static final int HORIZ_CLEARANCE = 236;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Pattern NODE_ID_NUM = Pattern.compile("^n(\\d+)$");
@@ -76,23 +77,81 @@ public final class MindmapSproutUtil {
 
         Map<String, Point> effectivePositions = computeEffectivePositions(root, nodes);
         Point parentPos = effectivePositions.getOrDefault(parentId, new Point(0, 0));
-        double nextY = parentPos.y();
-        boolean hasChildPos = false;
-        double maxChildY = Double.NEGATIVE_INFINITY;
-        for (String cid : existingChildren) {
-            Point cp = effectivePositions.get(cid);
-            if (cp != null) {
-                hasChildPos = true;
-                if (cp.y() > maxChildY) {
-                    maxChildY = cp.y();
+
+        Set<String> parentSubtree = collectSubtree(nodes, parentId);
+        Set<String> ancestors = collectAncestors(nodes, parentId);
+
+        double candX = parentPos.x() + LEVEL_GAP;
+        double candY = parentPos.y();
+        if (!existingChildren.isEmpty()) {
+            double maxSubtreeY = Double.NEGATIVE_INFINITY;
+            for (String cid : existingChildren) {
+                for (String sid : collectSubtree(nodes, cid)) {
+                    Point p = effectivePositions.get(sid);
+                    if (p != null && p.y() > maxSubtreeY) {
+                        maxSubtreeY = p.y();
+                    }
+                }
+            }
+            if (maxSubtreeY > Double.NEGATIVE_INFINITY) {
+                candY = maxSubtreeY + ROW_GAP;
+            }
+            Point lastChildPos = effectivePositions.get(existingChildren.get(existingChildren.size() - 1));
+            if (lastChildPos != null && lastChildPos.x() > parentPos.x() + 120) {
+                candX = lastChildPos.x();
+            }
+        }
+
+        // 识别位于当前父节点分支下方的「地盘」节点集合（排除自身、祖先及既有子树）。
+        Set<String> protectedIds = new HashSet<>(parentSubtree);
+        protectedIds.addAll(ancestors);
+        Set<String> lowerTerritory = collectLowerTerritory(nodes, parentId, effectivePositions, protectedIds, candX, candY);
+
+        // 兜底避让不在 lowerTerritory 中、却手动拖到候选落点附近的挡路节点。
+        int guard = 0;
+        while (guard++ < nodes.size() + 2) {
+            double bumpY = candY;
+            for (Map.Entry<String, Point> e : effectivePositions.entrySet()) {
+                if (lowerTerritory.contains(e.getKey())) {
+                    continue;
+                }
+                Point p = e.getValue();
+                if (Math.abs(p.x() - candX) < HORIZ_CLEARANCE && Math.abs(p.y() - candY) < ROW_GAP) {
+                    bumpY = Math.max(bumpY, p.y() + ROW_GAP);
+                }
+            }
+            if (bumpY <= candY) {
+                break;
+            }
+            candY = bumpY;
+        }
+
+        // 若下方地盘节点与新节点垂直间隙不足，将下方地盘整体刚体下移最小 deltaY（不破坏原有相对布局）。
+        if (!lowerTerritory.isEmpty()) {
+            double minLowerY = Double.POSITIVE_INFINITY;
+            for (String lid : lowerTerritory) {
+                Point p = effectivePositions.get(lid);
+                if (p != null && p.y() < minLowerY) {
+                    minLowerY = p.y();
+                }
+            }
+            double deltaY = Math.max(0.0, (candY + ROW_GAP) - minLowerY);
+            if (deltaY > 0) {
+                for (String lid : lowerTerritory) {
+                    JsonNode target = nodes.get(lid);
+                    Point p = effectivePositions.get(lid);
+                    if (target instanceof ObjectNode obj && p != null) {
+                        ObjectNode shifted = MAPPER.createObjectNode();
+                        shifted.put("x", Math.round(p.x()));
+                        shifted.put("y", Math.round(p.y() + deltaY));
+                        obj.set("layout", shifted);
+                    }
                 }
             }
         }
-        if (hasChildPos) {
-            nextY = maxChildY + ROW_GAP;
-        }
-        long layoutX = Math.round(parentPos.x() + LEVEL_GAP);
-        long layoutY = Math.round(nextY);
+
+        long layoutX = Math.round(candX);
+        long layoutY = Math.round(candY);
 
         int nextOrder = nextOrderFor(nodes, existingChildren);
         String newId = nextNodeId(nodes);
@@ -402,6 +461,111 @@ public final class MindmapSproutUtil {
         }
         Iterator<String> names = nodes.fieldNames();
         return names.hasNext() ? names.next() : null;
+    }
+
+    private static Set<String> collectSubtree(ObjectNode nodes, String rootId) {
+        Set<String> out = new LinkedHashSet<>();
+        collectSubtreeDfs(nodes, rootId, out);
+        return out;
+    }
+
+    private static void collectSubtreeDfs(ObjectNode nodes, String id, Set<String> out) {
+        if (!out.add(id)) {
+            return;
+        }
+        for (String cid : orderedChildren(nodes, id)) {
+            collectSubtreeDfs(nodes, cid, out);
+        }
+    }
+
+    private static Set<String> collectAncestors(ObjectNode nodes, String nodeId) {
+        Set<String> out = new HashSet<>();
+        String cur = nodeId;
+        while (cur != null && out.add(cur)) {
+            JsonNode n = nodes.get(cur);
+            if (n == null || !n.isObject()) {
+                break;
+            }
+            JsonNode p = n.get("parentId");
+            cur = (p != null && p.isTextual() && !p.textValue().isBlank()) ? p.textValue() : null;
+        }
+        return out;
+    }
+
+    private static Set<String> collectLowerTerritory(ObjectNode nodes, String parentId,
+                                                     Map<String, Point> positions,
+                                                     Set<String> protectedIds,
+                                                     double candX, double candY) {
+        Set<String> lower = new LinkedHashSet<>();
+        String cur = parentId;
+        Set<String> walked = new HashSet<>();
+        while (cur != null && walked.add(cur)) {
+            JsonNode curNode = nodes.get(cur);
+            if (curNode == null || !curNode.isObject()) {
+                break;
+            }
+            JsonNode pNode = curNode.get("parentId");
+            String p = (pNode != null && pNode.isTextual() && !pNode.textValue().isBlank())
+                    ? pNode.textValue()
+                    : null;
+            if (p == null || !nodes.has(p)) {
+                break;
+            }
+            List<String> siblings = orderedChildren(nodes, p);
+            int curIdx = siblings.indexOf(cur);
+            double curSubtreeMinY = Double.POSITIVE_INFINITY;
+            for (String sid : collectSubtree(nodes, cur)) {
+                Point sp = positions.get(sid);
+                if (sp != null && sp.y() < curSubtreeMinY) {
+                    curSubtreeMinY = sp.y();
+                }
+            }
+            for (int i = 0; i < siblings.size(); i++) {
+                String sib = siblings.get(i);
+                if (sib.equals(cur)) {
+                    continue;
+                }
+                Set<String> sibSubtree = collectSubtree(nodes, sib);
+                double sibMinY = Double.POSITIVE_INFINITY;
+                double sibMaxX = Double.NEGATIVE_INFINITY;
+                for (String nid : sibSubtree) {
+                    Point np = positions.get(nid);
+                    if (np != null) {
+                        sibMinY = Math.min(sibMinY, np.y());
+                        sibMaxX = Math.max(sibMaxX, np.x());
+                    }
+                }
+                boolean logicalBelow = curIdx >= 0 && i > curIdx && sibMinY >= curSubtreeMinY;
+                boolean visualBelowNear = sibMinY >= candY - ROW_GAP + 1 && sibMaxX >= candX - HORIZ_CLEARANCE;
+                if (logicalBelow || visualBelowNear) {
+                    for (String nid : sibSubtree) {
+                        if (!protectedIds.contains(nid)) {
+                            lower.add(nid);
+                        }
+                    }
+                }
+            }
+            cur = p;
+        }
+
+        // 兜底：若存在既非祖先/自身子树、也未被兄弟遍历收入的孤立/无关节点压在候选落点正下方，连同其后代一并下移。
+        List<String> allIds = new ArrayList<>();
+        nodes.fieldNames().forEachRemaining(allIds::add);
+        for (String id : allIds) {
+            if (protectedIds.contains(id) || lower.contains(id)) {
+                continue;
+            }
+            Point p = positions.get(id);
+            if (p != null && p.y() >= candY - ROW_GAP + 1 && p.y() < candY + ROW_GAP
+                    && Math.abs(p.x() - candX) < HORIZ_CLEARANCE) {
+                for (String nid : collectSubtree(nodes, id)) {
+                    if (!protectedIds.contains(nid)) {
+                        lower.add(nid);
+                    }
+                }
+            }
+        }
+        return lower;
     }
 
     private static Map<String, Point> computeEffectivePositions(ObjectNode root, ObjectNode nodes) {

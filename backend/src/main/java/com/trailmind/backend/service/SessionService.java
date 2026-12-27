@@ -113,10 +113,17 @@ public class SessionService {
 
     /** 详情：会话 + 条目分页（每页默认 50，05 §5）。page/size 越界时收敛。 */
     public Session detail(Long id, int page, int size) {
+        return detail(id, page, size, false);
+    }
+
+    /** 详情：会话 + 条目分页（desc=true 时最新在前）。page/size 越界时收敛。 */
+    public Session detail(Long id, int page, int size, boolean desc) {
         Session s = get(id);
         int p = Math.max(page, 1);
         int z = Math.min(Math.max(size, 1), 100);
-        EntryService.EntryPage ep = entryService.page(id, p, z);
+        EntryService.EntryPage ep = desc
+                ? entryService.page(id, p, z, true)
+                : entryService.page(id, p, z);
         s.setEntries(ep.entries());
         s.setEntryTotal(ep.total());
         return s;

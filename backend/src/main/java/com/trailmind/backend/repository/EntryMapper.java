@@ -35,6 +35,12 @@ public interface EntryMapper extends BaseMapper<Entry> {
                               @Param("offset") int offset,
                               @Param("limit") int limit);
 
+    @Select("SELECT id, session_id, seq, type, content_md, created_at, updated_at " +
+            "FROM entry WHERE session_id = #{sessionId} ORDER BY seq DESC LIMIT #{limit} OFFSET #{offset}")
+    List<Entry> listBySessionDesc(@Param("sessionId") Long sessionId,
+                                  @Param("offset") int offset,
+                                  @Param("limit") int limit);
+
     @Select("SELECT COUNT(*) FROM entry WHERE session_id = #{sessionId}")
     long countBySession(@Param("sessionId") Long sessionId);
 

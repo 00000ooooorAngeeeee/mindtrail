@@ -265,8 +265,15 @@ public class EntryService {
 
     /** 分页读取会话条目（按 seq 正序），并批量回填标签与绑定提交（避免 N+1）。 */
     public EntryPage page(Long sessionId, int page, int size) {
+        return page(sessionId, page, size, false);
+    }
+
+    /** 分页读取会话条目（desc=true 时按 seq 倒序，最新在前），并批量回填标签与绑定提交（避免 N+1）。 */
+    public EntryPage page(Long sessionId, int page, int size, boolean desc) {
         int offset = (page - 1) * size;
-        List<Entry> entries = entryMapper.listBySession(sessionId, offset, size);
+        List<Entry> entries = desc
+                ? entryMapper.listBySessionDesc(sessionId, offset, size)
+                : entryMapper.listBySession(sessionId, offset, size);
         long total = entryMapper.countBySession(sessionId);
 
         Map<Long, List<String>> tagsByEntry = new LinkedHashMap<>();

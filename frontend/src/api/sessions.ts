@@ -10,9 +10,10 @@ export function listSessions(workspaceId: number): Promise<Session[]> {
   return get<Session[]>(`/workspaces/${workspaceId}/sessions`)
 }
 
-/** 会话详情（含条目分页，默认每页 50，04 §5）。 */
-export function getSession(id: number, page = 1, size = 50): Promise<Session> {
-  return get<Session>(`/sessions/${id}?page=${page}&size=${size}`)
+/** 会话详情（含条目分页，默认每页 50，04 §5；order='desc' 时最新条目在前）。 */
+export function getSession(id: number, page = 1, size = 50, order: 'asc' | 'desc' = 'asc'): Promise<Session> {
+  const qs = order === 'desc' ? `&order=desc` : ''
+  return get<Session>(`/sessions/${id}?page=${page}&size=${size}${qs}`)
 }
 
 /** PATCH（title 重命名 / status=completed 结束会话 + summary 总结）。 */

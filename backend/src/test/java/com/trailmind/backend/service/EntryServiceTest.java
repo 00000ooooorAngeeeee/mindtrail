@@ -277,6 +277,21 @@ class EntryServiceTest {
         verify(entryMapper).listBySession(7L, 150, 75);
     }
 
+    @Test
+    void page_desc_uses_listBySessionDesc() {
+        Entry e2 = new Entry();
+        e2.setId(22L);
+        when(entryMapper.listBySessionDesc(7L, 0, 50)).thenReturn(List.of(e2));
+        when(entryMapper.countBySession(7L)).thenReturn(1L);
+        when(entryTagMapper.selectTagNamesBySession(7L)).thenReturn(List.of());
+        when(entryCommitMapper.selectBySession(7L)).thenReturn(List.of());
+
+        EntryService.EntryPage page = service.page(7L, 1, 50, true);
+
+        assertEquals(List.of(e2), page.entries());
+        verify(entryMapper).listBySessionDesc(7L, 0, 50);
+    }
+
     // ---------- 插入位置与补记时间（v1.1 P1，PRD C2.5 / C2.4） ----------
 
     /** 捕获 insert 参数并回填自增 id 的 Answer。 */

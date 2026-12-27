@@ -101,7 +101,7 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     rerender(<SessionView sessionId={1} refreshSignal={1} />)
 
     await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2))
-    expect(getMock).toHaveBeenLastCalledWith(1, 1, 50) // 重载第 1 页（PAGE_SIZE=50）
+    expect(getMock).toHaveBeenLastCalledWith(1, 1, 50, 'desc') // 重载第 1 页（PAGE_SIZE=50，倒序最新在前）
     expect(await screen.findByText('全局快速记录的新条目')).toBeInTheDocument()
     expect(screen.getByText(/条目 3 条/)).toBeInTheDocument()
   })
@@ -200,8 +200,26 @@ describe('SessionView 会话详情页（时间线条目）', () => {
     const last = MockIntersectionObserver.instances[MockIntersectionObserver.instances.length - 1]
     last.triggerIntersect()
 
-    await waitFor(() => expect(getMock).toHaveBeenLastCalledWith(1, 2, 50))
+    await waitFor(() => expect(getMock).toHaveBeenLastCalledWith(1, 2, 50, 'desc'))
     expect(await screen.findByText('最后1')).toBeInTheDocument()
+  })
+
+  it('倒序加载与跨页跳转：首次请求传 desc，目标条目在第 2 页时自动翻页定位并高亮', async () => {
+    const page1: Entry[] = [
+      { id: 201, sessionId: 1, seq: 2, type: 'artifact', contentMd: '较新条目', tags: [], createdAt: '2025-06-02T10:00:00' },
+    ]
+    const page2: Entry[] = [
+      { id: 101, sessionId: 1, seq: 1, type: 'goal', contentMd: '较早目标条目', tags: [], createdAt: '2025-06-01T09:00:00' },
+    ]
+    getMock
+      .mockResolvedValueOnce({ ...activeSession(), entryTotal: 2, entries: page1 })
+      .mockResolvedValueOnce({ ...activeSession(), entryTotal: 2, entries: page2 })
+    render(<SessionView sessionId={1} initialPage={1} initialHighlightEntryId={101} />)
+
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith(1, 1, 50, 'desc'))
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith(1, 2, 50, 'desc'))
+    const target = await screen.findByText('较早目标条目')
+    expect(target.closest('li')?.classList.contains('entry-flash')).toBe(true)
   })
 
   it('Ctrl+E 不再由会话页处理（全局快速记录条由 App 统一接管，03 §5）', async () => {

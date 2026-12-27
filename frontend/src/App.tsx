@@ -12,7 +12,7 @@ import { createSession, deleteSession, updateSession } from './api/sessions'
 import { addEntry } from './api/entries'
 import type { Mindmap, Session, Workspace } from './api/types'
 import { MindMapEditor, type MindMapEditorHandle, type MindMapViewState } from './features/mindmap/MindMapEditor'
-import { PAGE_SIZE, SessionView } from './features/session/SessionView'
+import { SessionView } from './features/session/SessionView'
 import { SearchOverlay, type SearchNavigateTarget } from './features/search/SearchOverlay'
 import { SettingsPanel, type SettingsTab } from './features/settings/SettingsPanel'
 import { Sidebar } from './features/sidebar/Sidebar'
@@ -394,7 +394,7 @@ export default function App() {
         setMindmapHighlight(t.nodeId)
         setOpenMindmapId(t.mindmapId)
       } else if (t.kind === 'entry') {
-        openSession(t.sessionId, { page: Math.floor((t.seq - 1) / PAGE_SIZE) + 1, entryId: t.entryId })
+        openSession(t.sessionId, { page: 1, entryId: t.entryId })
       } else {
         openSession(t.sessionId)
       }
@@ -403,8 +403,8 @@ export default function App() {
   )
 
   const handleOpenSessionEntry = useCallback(
-    (sessionId: number, entryId: number, seq: number) => {
-      openSession(sessionId, { page: Math.floor((seq - 1) / PAGE_SIZE) + 1, entryId })
+    (sessionId: number, entryId: number, _seq: number) => {
+      openSession(sessionId, { page: 1, entryId })
     },
     [openSession],
   )

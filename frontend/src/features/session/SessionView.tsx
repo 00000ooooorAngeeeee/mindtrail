@@ -96,7 +96,7 @@ export function SessionView({
       setLoading(true)
       setError(null)
       try {
-        const data = await getSession(sessionId, p, PAGE_SIZE)
+        const data = await getSession(sessionId, p, PAGE_SIZE, 'desc')
         setSession(data)
         setTotal(data.entryTotal ?? (data.entries?.length ?? 0))
         setEntries((prev) => (p === 1 ? (data.entries ?? []) : [...prev, ...(data.entries ?? [])]))
@@ -129,17 +129,22 @@ export function SessionView({
     onEntryCountChange?.(total)
   }, [session, total, onEntryCountChange])
 
-  // 搜索跳转定位：目标条目出现在已加载列表后滚动到视野并静态高亮 2s（无动画，原型要求）。
+  // 搜索/关联跳转定位：目标条目出现在已加载列表后滚动到视野并静态高亮 2s（无动画，原型要求）；
+  // 倒序分页下若目标位于更早页且尚未加载完，自动继续向后翻页直到命中或加载完毕。
   useEffect(() => {
     if (initialHighlightEntryId == null || highlightHandledRef.current) return
     const found = entries.some((e) => e.id === initialHighlightEntryId)
-    if (!found) return
-    highlightHandledRef.current = true
-    setFlashEntryId(initialHighlightEntryId)
-    highlightRowRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' })
-    const timer = setTimeout(() => setFlashEntryId(null), 2000)
-    return () => clearTimeout(timer)
-  }, [entries, initialHighlightEntryId])
+    if (found) {
+      highlightHandledRef.current = true
+      setFlashEntryId(initialHighlightEntryId)
+      highlightRowRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' })
+      const timer = setTimeout(() => setFlashEntryId(null), 2000)
+      return () => clearTimeout(timer)
+    }
+    if (!loading && total > entries.length) {
+      void load(page + 1)
+    }
+  }, [entries, initialHighlightEntryId, loading, total, page, load])
 
   /** 导出会话 Markdown（严格 06 §4 协议）。 */
   const handleExportMarkdown = async () => {
